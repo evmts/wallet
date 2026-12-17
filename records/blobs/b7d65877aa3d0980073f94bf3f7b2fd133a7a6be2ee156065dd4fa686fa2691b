@@ -31,7 +31,8 @@ fn tools(a: A) !V {
 pub fn snapshot(db: DB, a: A) !Str {
     return json(a, .{
         .chainId = 1,
-        .source = "cached trusted RPC",
+        .source = "local Ethereum cache",
+        .selectedMode = try db.get(a, "mode", "light"),
         .accounts = try db.rows(a, "SELECT address,label,kind,balance,usdc,block FROM wallets ORDER BY rowid", &.{}),
         .accountFields = [_]Str{ "address", "label", "kind", "eth", "usdc", "block" },
         .events = try db.rows(a, "SELECT owner,tx,block,kind,detail,op FROM activity ORDER BY block DESC LIMIT 50", &.{}),
@@ -176,5 +177,12 @@ test "agent stores inert source, reads a snapshot and selects cached history" {
     try std.testing.expectEqualStrings("studio", try db.get(a, "navigate", ""));
     try std.testing.expectEqualStrings("Agent", (try db.rows(a, "SELECT source FROM apps", &.{}))[0][0]);
     const snap = try rpc.parse(a, try invoke(db, a, "wallet_snapshot", .null));
+    try std.testing.expectEqual(1, get(snap, "chainId").integer);
+    try std.testing.expectEqualStrings("local Ethereum cache", field(snap, "source"));
+    try std.testing.expectEqualStrings("light", field(snap, "selectedMode"));
+    try db.put("mode", "full");
+    const full = try rpc.parse(a, try snapshot(db, a));
+    try std.testing.expectEqualStrings("full", field(full, "selectedMode"));
+    try std.testing.expectEqualStrings(field(snap, "source"), field(full, "source"));
     try std.testing.expect(get(snap, "accounts") == .array and get(snap, "approvals") == .null);
 }

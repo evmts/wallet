@@ -29,6 +29,8 @@ Open Field.app. Choose **Accounts → Watch address**, paste a public Ethereum a
 
 Light mode stores ETH and USDC snapshots at each synced height and supports address and latest head lookups. The pinned ZEVM light client exited during large block and log queries in testing. Select full or trusted mode explicitly for history, receipts and UserOps. The first history sync scans 100 Ethereum blocks. Further syncs advance up to 84 blocks per click with a 16-block overlap for shallow reorganizations. Activity can load earlier 100-block pages without moving the head. Sync is user initiated. An account far behind the tip can require many pages. The index covers Transfer and UserOperationEvent logs and local signed transaction IDs. It omits complete plain ETH transfer history, internal traces and full NFT metadata. Receipts distinguish outer success from inner UserOp failure for known v0.6–0.9 EntryPoints. Operation hash lookup covers the index and the latest 100 blocks. Contract detection alone cannot prove a contract is a smart wallet. Smart accounts are watch-only.
 
+Agent and WebView snapshots report chain ID 1. The selected mode describes the current setting. Cached entries may come from earlier modes.
+
 Hosted Aave, ENS and OpenSea links open labeled external WebViews on confirmation. WebViews use ephemeral storage. They can access the network. No signing service, injected wallet provider or native command bridge is registered. **Share snapshot and run** additionally serves the same read-only data as the MCP wallet snapshot at `/wallet.json` in that window. Only share with trusted code. Web content can transmit the snapshot. Preview alone gets no snapshot.
 
 ## Build on Apple Silicon

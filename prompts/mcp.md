@@ -1,6 +1,6 @@
 # Mcp
 
-Serve MCP JSON-RPC over stdio. Gate account reads, navigation and local UI creation on a short user lease. Never expose signing or execution.
+Serve MCP JSON-RPC over stdio. Identify chain 1 and distinguish the selected mode from local cache provenance. Gate account reads, navigation and local UI creation on a short user lease. Never expose signing or execution.
 
 ## Tests first
 
