@@ -1,4 +1,4 @@
-//! Trusted Base reads. The Ethereum node cannot establish Base finality.
+//! Ethereum mainnet activity, protocol calls and transaction preparation.
 const std = @import("std");
 const rpc = @import("rpc.zig");
 const sign = @import("sign.zig");
@@ -13,9 +13,9 @@ const get = rpc.get;
 const text = rpc.text;
 const qty = rpc.quantity;
 const Client = rpc.Client;
-const usdc = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
-const comet = "0xb125e6687d4313864e53df431d5425969c15eb2f";
-const quoter = "0x3d4e44eb1374240ce5f1b871ab261cd16335b76a";
+const usdc = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48";
+const comet = "0xc3d688b66703497daa19211eedff47f25384cdc3";
+const quoter = "0x61ffe014ba17989e743c5f6cb21bf9697530b21e";
 const entrypoints = [_]Str{ "0x5ff137d4b0fdcd49dca30c7cf57e578a026d2789", "0x0000000071727de22e5e9d8baf0edac6f37da032", "0x4337084d9e255ff0702461cf8895ce9e3b5ff108", "0x433709009b8330fda32311df1c2afa402ed8d009" };
 const opEvent = "UserOperationEvent(bytes32,address,address,uint256,bool,uint256,uint256)";
 const transfer = "Transfer(address,address,uint256)";
@@ -49,17 +49,16 @@ pub fn quote(c: Client, amount: Str) !Str {
     if (!sign.validHex(output, 128)) return error.NoQuote;
     return fmt(c.a, "{s} WETH   →   {s} USDC   ·   0.05% pool", .{ amount, try sign.units(c.a, try qty(u256, output[0..66]), 6) });
 }
-pub fn aero(c: Client, amount: Str) !Str {
-    const router = "0xcf77a3ba9a5ca399b7c97c74d54e5b1beb874e43";
-    const factory = "0x420dd381b31aef6683db6b902084cb0ffece40da";
+pub fn v2(c: Client, amount: Str) !Str {
+    const router = "0x7a250d5630b4cf539739df2c5dacb4c659f2488d";
     const v = try sign.amount(amount);
-    const selector = sign.hash("getAmountsOut(uint256,(address,address,bool,address)[])");
-    const data = try fmt(c.a, "0x{x}{x:0>64}{x:0>64}{x:0>64}{s}{s}{x:0>64}{s}", .{ selector[0..4], v, @as(u32, 64), @as(u32, 1), try word(c.a, sign.weth), try word(c.a, usdc), @as(u32, 0), try word(c.a, factory) });
+    const selector = sign.hash("getAmountsOut(uint256,address[])");
+    const data = try fmt(c.a, "0x{x}{x:0>64}{x:0>64}{x:0>64}{s}{s}", .{ selector[0..4], v, @as(u32, 64), @as(u32, 2), try word(c.a, sign.weth), try word(c.a, usdc) });
     const output = try c.ethCall(router, data, "latest");
     if (!sign.validHex(output, 128) or try qty(u256, output[0..66]) != 32 or try std.fmt.parseInt(u256, output[66..130], 16) != 2 or try std.fmt.parseInt(u256, output[130..194], 16) != v) return error.InvalidRoute;
     const out = try std.fmt.parseInt(u256, output[194..], 16);
     if (out == 0) return error.NoQuote;
-    return fmt(c.a, "{s} WETH   →   {s} USDC   ·   Volatile pool", .{ amount, try sign.units(c.a, out, 6) });
+    return fmt(c.a, "{s} WETH   →   {s} USDC   ·   0.30% pool", .{ amount, try sign.units(c.a, out, 6) });
 }
 pub fn compound(c: Client, addr: Str) !Str {
     const tag = try hexNum(c.a, try height(c));
@@ -112,14 +111,34 @@ fn window(head: u64, last: ?u64, first: ?u64, older: bool) !Range {
     const from = if (last) |n| n -| 15 else head -| 99;
     return .{ .from = from, .end = @min(head, from +| 99) };
 }
+fn saveSnapshot(db: DB, owner: Str, number: Str, eth: Str, usd: Str) !void {
+    try db.exec("BEGIN IMMEDIATE", &.{});
+    errdefer db.exec("ROLLBACK", &.{}) catch {};
+    try db.exec("INSERT OR REPLACE INTO snapshots VALUES(?,?,?,?)", &.{ owner, number, eth, usd });
+    try db.exec("UPDATE wallets SET balance=?,usdc=?,block=? WHERE address=?", &.{ eth, usd, number, owner });
+    try db.exec("COMMIT", &.{});
+}
 pub fn index(c: Client, db: DB, owner: Str, older: bool) !Str {
     const a = c.a;
     if (!sign.validHex(owner, 20)) return error.InvalidAddress;
     const prev = try db.rows(a, "SELECT block FROM wallets WHERE address=?", &.{owner});
     if (prev.len == 0) return error.UnknownAccount;
+    // Light mode authenticates individual state reads. Keep its snapshots separate
+    // from the log cursor so switching modes cannot silently skip any events.
+    if (c.light) {
+        if (older) return error.HistoryNeedsFullOrTrustedMode;
+        const block = try height(c);
+        const tag = try hexNum(a, block);
+        const eth = try balance(c, owner, tag);
+        const usd = try token(c, usdc, owner, tag);
+        const number = try fmt(a, "{d}", .{block});
+        try saveSnapshot(db, owner, number, eth, usd);
+        return fmt(a, "Saved ZEVM balances at block {s}   ·   Full or trusted mode indexes logs", .{number});
+    }
+    const last_key = try fmt(a, "last:{s}", .{owner});
     const first_key = try fmt(a, "first:{s}", .{owner});
     const first = std.fmt.parseInt(u64, try db.get(a, first_key, ""), 10) catch null;
-    const last = std.fmt.parseInt(u64, prev[0][0], 10) catch null;
+    const last = std.fmt.parseInt(u64, try db.get(a, last_key, ""), 10) catch null;
     const head = if (older) 0 else try height(c);
     const range = try window(head, last, first, older);
     const from = range.from;
@@ -146,10 +165,14 @@ pub fn index(c: Client, db: DB, owner: Str, older: bool) !Str {
         try db.exec("INSERT OR REPLACE INTO activity VALUES(?,?,?,?,?,?,?)", &.{ owner, tx, field(v, "logIndex"), try fmt(a, "{d}", .{block}), event.kind, event.detail, event.op });
     };
     if (first == null or from < first.?) try db.put(first_key, try fmt(a, "{d}", .{from}));
-    if (!older) try db.exec("UPDATE wallets SET balance=?,usdc=?,block=? WHERE address=?", &.{ bal, usd, try fmt(a, "{d}", .{end}), owner });
+    if (!older) {
+        const number = try fmt(a, "{d}", .{end});
+        try db.put(last_key, number);
+        try db.exec("UPDATE wallets SET balance=?,usdc=?,block=? WHERE address=? AND (block IS NULL OR block<=?)", &.{ bal, usd, number, owner, number });
+    }
     try db.exec("COMMIT", &.{});
     if (older) return fmt(a, "Saved earlier blocks {d}–{d}", .{ from, end });
-    return fmt(a, "Indexed Base blocks {d}–{d}   ·   {d} left", .{ from, end, head - end });
+    return fmt(a, "Indexed Ethereum blocks {d}–{d}   ·   {d} left", .{ from, end, head - end });
 }
 fn inspectReceipt(a: A, v: Val) !Str {
     var out: std.ArrayList(u8) = .empty;
@@ -170,6 +193,14 @@ pub fn explore(c: Client, db: DB, q: Str) !Str {
         const kind = if (eq(code, "0x")) "No deployed code" else if (std.mem.startsWith(u8, code, "0xef0100")) "EIP-7702 delegated account" else "Contract / possible smart account";
         return fmt(a, "{s}\n{s}\n{s} ETH    /    {s} USDC\nNonce   {d}   ·   Block {d}", .{ addr, kind, try balance(c, addr, tag), try token(c, usdc, addr, tag), try qty(u256, text(try c.call("eth_getTransactionCount", .{ addr, tag }))), try qty(u64, tag) });
     }
+    // Large block and receipt responses can terminate the pinned ZEVM light client.
+    if (c.light) {
+        if (sign.validHex(q, 32)) return error.ReceiptNeedsFullOrTrustedMode;
+        const head = try height(c);
+        if (!eq(q, "latest") and try std.fmt.parseInt(u64, q, 10) != head) return error.HistoryNeedsFullOrTrustedMode;
+        const state = try c.call("zevm_lightSyncStatus", empty);
+        return fmt(a, "Ethereum block {d}   ·   ZEVM light\nBeacon slot   {d}\nFinalized slot   {d}\nCheckpoint   {s}", .{ head, try qty(u64, field(state, "optimisticSlot")), try qty(u64, field(state, "finalizedSlot")), field(state, "lastCheckpoint") });
+    }
     if (sign.validHex(q, 32)) {
         const indexed = try db.rows(a, "SELECT tx FROM activity WHERE op=? COLLATE NOCASE LIMIT 1", &.{q});
         const tx = if (indexed.len > 0) indexed[0][0] else q;
@@ -189,7 +220,7 @@ pub fn explore(c: Client, db: DB, q: Str) !Str {
     const v = try c.call("eth_getBlockByNumber", .{ block, false });
     const txs = rpc.list(get(v, "transactions"));
     var out: std.ArrayList(u8) = .empty;
-    try out.print(a, "Base block {d}   ·   {d} transactions\n{s}\nGas used   {d}\n", .{ try qty(u64, field(v, "number")), txs.len, field(v, "hash"), try qty(u64, field(v, "gasUsed")) });
+    try out.print(a, "Ethereum block {d}   ·   {d} transactions\n{s}\nGas used   {d}\n", .{ try qty(u64, field(v, "number")), txs.len, field(v, "hash"), try qty(u64, field(v, "gasUsed")) });
     for (txs[0..@min(40, txs.len)]) |tx| try out.print(a, "\n{s}", .{text(tx)});
     return out.items;
 }
@@ -199,7 +230,7 @@ pub fn prepare(c: Client, from: Str, to: Str, amt: Str, wrap: bool) !sign.Tx {
     const value = try sign.amount(amt);
     const price = try qty(u64, text(try c.call("eth_gasPrice", empty)));
     const tip = try qty(u64, text(try c.call("eth_maxPriorityFeePerGas", empty)));
-    const nonce = try qty(u64, text(try c.call("eth_getTransactionCount", .{ from, "pending" })));
+    const nonce = try qty(u64, text(try c.call("eth_getTransactionCount", .{ from, if (c.light) "latest" else "pending" })));
     var t = sign.Tx{ .from = from, .to = destination, .wrap = wrap, .value = value, .nonce = nonce, .tip = tip, .fee = price *| 2 +| tip, .gas = 0 };
     const request = .{ .from = from, .to = destination, .value = try fmt(a, "0x{x}", .{value}), .data = t.data() };
     const gas = try qty(u64, text(try c.call("eth_estimateGas", .{request})));
@@ -231,4 +262,21 @@ test "cursor overlaps recent blocks and pages back without losing the head" {
     try std.testing.expectEqual(Range{ .from = 801, .end = 900 }, try window(0, 1084, 901, true));
     try std.testing.expectEqual(Range{ .from = 0, .end = 42 }, try window(0, 1084, 43, true));
     try std.testing.expectError(error.StaleNode, window(9, 10, 1, false));
+}
+
+test "light snapshots replace same-height observations and leave the log cursor untouched" {
+    const db = try DB.open(":memory:");
+    defer db.close();
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    try db.exec("INSERT INTO wallets(address) VALUES('watch')", &.{});
+    try db.put("last:watch", "99");
+    try saveSnapshot(db, "watch", "120", "1", "2");
+    try saveSnapshot(db, "watch", "120", "3", "4");
+    const rows = try db.rows(a, "SELECT balance,usdc FROM snapshots WHERE owner='watch'", &.{});
+    try std.testing.expectEqual(1, rows.len);
+    try std.testing.expectEqualStrings("3", rows[0][0]);
+    try std.testing.expectEqualStrings("4", rows[0][1]);
+    try std.testing.expectEqualStrings("99", try db.get(a, "last:watch", ""));
 }

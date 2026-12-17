@@ -1,12 +1,12 @@
 const std = @import("std");
-const base = @import("base.zig");
+const ethereum = @import("ethereum.zig");
 const sign = @import("sign.zig");
 const rpc = @import("rpc.zig");
 const node = @import("node.zig");
 const DB = @import("store.zig").DB;
 const A = std.mem.Allocator;
 const Str = []const u8;
-pub const Action = enum { status, sync, older, explore, quote, aero, compound, review, wrap, broadcast };
+pub const Action = enum { status, sync, older, explore, quote, v2, compound, review, wrap, broadcast };
 pub const Input = struct { owner: Str = "", value: Str = "", dest: Str = "", mode: node.Mode = .light };
 pub const Job = struct {
     path: [:0]const u8,
@@ -45,40 +45,43 @@ pub const Job = struct {
         if (j.action == .status) return node.status(a, in.mode);
         const db = try DB.open(j.path);
         defer db.close();
-        const c = rpc.Client{ .a = a, .url = j.url };
-        try c.chain(8453);
+        const c = client(a, in.mode, j.url);
+        try c.chain(1);
+        if (c.light and !try node.ready(c)) return error.LightSyncing;
         switch (j.action) {
             .status => unreachable,
-            .older => return base.index(c, db, in.owner, true),
-            .sync => {
-                const result = try base.index(c, db, in.owner, false);
-                const l1 = rpc.Client{ .a = a, .url = node.local };
-                if (l1.chain(1)) {
-                    const read = l1.call("eth_getBalance", .{ in.owner, "latest" }) catch return result;
-                    const wei = rpc.quantity(u256, rpc.text(read)) catch return result;
-                    try db.exec("UPDATE wallets SET l1=? WHERE address=?", &.{ try sign.units(a, wei, 18), in.owner });
-                } else |_| {}
-                return result;
-            },
+            .older => return ethereum.index(c, db, in.owner, true),
+            .sync => return ethereum.index(c, db, in.owner, false),
             .explore => {
-                const detail = try base.explore(c, db, in.value);
+                const detail = try ethereum.explore(c, db, in.value);
                 try db.exec("INSERT OR REPLACE INTO history VALUES(?,?)", &.{ in.value, detail });
                 return "Saved to local explorer history";
             },
-            .aero => {
-                try db.put("aero", try base.aero(c, in.value));
-                return "Updated from Base";
+            .v2 => {
+                try db.put("v2", try ethereum.v2(c, in.value));
+                return "Updated from Ethereum";
             },
             .quote, .compound => {
-                const q = if (j.action == .quote) try base.quote(c, in.value) else try base.compound(c, in.owner);
+                const q = if (j.action == .quote) try ethereum.quote(c, in.value) else try ethereum.compound(c, in.owner);
                 try db.put(if (j.action == .quote) "quote" else try std.fmt.allocPrint(a, "compound:{s}", .{in.owner}), q);
-                return "Updated from Base";
+                return "Updated from Ethereum";
             },
             .review, .wrap => {
-                j.tx = try base.prepare(c, in.owner, in.dest, in.value, j.action == .wrap);
+                j.tx = try ethereum.prepare(c, in.owner, in.dest, in.value, j.action == .wrap);
                 return "Review in the native window";
             },
-            .broadcast => return base.publish(c, j.signed.?),
+            .broadcast => return ethereum.publish(c, j.signed.?),
         }
     }
 };
+fn client(a: A, mode: node.Mode, upstream: Str) rpc.Client {
+    return .{ .a = a, .url = if (mode == .trusted) upstream else node.local, .light = mode == .light };
+}
+test "only explicit trusted mode routes wallet requests directly upstream" {
+    const upstream = "https://example.com";
+    for ([_]node.Mode{ .light, .full, .trusted }) |mode| {
+        const c = client(std.testing.allocator, mode, upstream);
+        try std.testing.expectEqualStrings(if (mode == .trusted) upstream else node.local, c.url);
+        try std.testing.expectEqual(mode == .light, c.light);
+    }
+}

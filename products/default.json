@@ -1,6 +1,6 @@
 {
   "id": "field",
-  "scope": "base-v1",
+  "scope": "ethereum-mainnet-v1",
   "language": "zig",
   "architecture": "nanoui-metal",
   "linkSources": true,
@@ -9,7 +9,7 @@
     "store": "src/store.zig",
     "sign": "src/sign.zig",
     "node": "src/node.zig",
-    "base": "src/base.zig",
+    "ethereum": "src/ethereum.zig",
     "mcp": "src/mcp.zig",
     "work": "src/work.zig",
     "probe": "src/probe.zig",
@@ -20,9 +20,9 @@
     "title": "Field",
     "accent": "d1fb8b",
     "hosted": [
-      { "name": "Coinbase", "url": "https://www.coinbase.com/" },
-      { "name": "Farcaster", "url": "https://farcaster.xyz/" },
-      { "name": "Zora", "url": "https://zora.co/" }
+      { "name": "Aave", "url": "https://app.aave.com/" },
+      { "name": "ENS", "url": "https://app.ens.domains/" },
+      { "name": "OpenSea", "url": "https://opensea.io/" }
     ]
   }
 }

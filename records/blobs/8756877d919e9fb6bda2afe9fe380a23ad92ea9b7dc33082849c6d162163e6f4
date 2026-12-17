@@ -1,0 +1,3 @@
+# Probe
+
+Provide an explicit read-only Ethereum probe against a public WETH contract, never a user database.

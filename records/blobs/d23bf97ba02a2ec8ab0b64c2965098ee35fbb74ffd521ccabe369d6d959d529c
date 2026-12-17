@@ -78,9 +78,8 @@ const Account = struct {
     eth: Str = "",
     usdc: Str = "",
     block: Str = "",
-    l1: Str = "",
     fn from(r: store.Row) Account {
-        return .{ .addr = r[0], .name = r[1], .kind = r[2], .eth = r[3], .usdc = r[4], .block = r[5], .l1 = r[6] };
+        return .{ .addr = r[0], .name = r[1], .kind = r[2], .eth = r[3], .usdc = r[4], .block = r[5] };
     }
 };
 const product = @import("product.zig");
@@ -172,8 +171,10 @@ pub const State = struct {
         s.external = null;
     }
     fn run(s: *State, action: work.Action, in: work.Input) !void {
-        try s.job.start(action, in, null);
-        s.msg = "Reading Base…";
+        var request = in;
+        request.mode = s.mode;
+        try s.job.start(action, request, null);
+        s.msg = "Reading Ethereum…";
     }
     pub fn view(s: *State, c: *C) void {
         s.draw(c) catch |err| {
@@ -189,7 +190,7 @@ pub const State = struct {
             return;
         }
         const a = c.alloc();
-        const accounts = try s.db.rows(a, "SELECT address,label,kind,balance,usdc,block,l1 FROM wallets ORDER BY address=? DESC,rowid", &.{try s.db.get(a, "selected", "")});
+        const accounts = try s.db.rows(a, "SELECT address,label,kind,balance,usdc,block FROM wallets ORDER BY address=? DESC,rowid", &.{try s.db.get(a, "selected", "")});
         const ac = if (accounts.len != 0) Account.from(accounts[0]) else Account{};
         {
             const side = ui.div(c).column().w(211).hFull().p(17).pt(30).gap(5).bg(.hex(0x112e28));
@@ -225,8 +226,12 @@ pub const State = struct {
             defer head.end();
             ui.text(c, screens[@backingInt(s.page)], .{ .size = 28, .weight = .bold });
             ui.spacer(c);
-            badge(c, "Base   ·   8453");
-            label(c, "Trusted RPC", 13, ochre);
+            badge(c, "Ethereum   ·   1");
+            label(c, switch (s.mode) {
+                .light => "ZEVM light",
+                .full => "ZEVM full",
+                .trusted => "Trusted RPC",
+            }, 13, if (s.mode == .trusted) ochre else pine);
             if (ac.addr.len > 0 and button(c, "Sync", true)) try s.run(.sync, .{ .owner = ac.addr });
         }
         const frame = ui.div(c).column().grow().wFull().gap(16).scrollY();
@@ -249,7 +254,7 @@ pub const State = struct {
             const hero = row(c).p(28).h(202).rounded(22).bg(pine).gradient(.hex(0x23564a)).clip();
             defer hero.end();
             const left = ui.div(c).column().gap(12);
-            label(c, if (empty) "LOCAL WALLET   /   BASE" else ac.name, 13, .hex(0xc0dbcd));
+            label(c, if (empty) "LOCAL WALLET   /   ETHEREUM" else ac.name, 13, .hex(0xc0dbcd));
             ui.text(c, if (empty) "Your first account" else if (ac.eth.len == 0) "Awaiting sync" else c.print("{s} ETH", .{ac.eth}), .{ .size = if (ac.eth.len > 13) 29 else 37, .weight = .semibold, .color = white });
             label(c, if (empty) "Create a key on this Mac or follow a public address." else c.print("{s}   ·   {s}", .{ abbrev(c, ac.addr), ac.kind }), 14, .hex(0xd4e9de));
             const action = ui.div(c).row().px(15).py(9).bg(lime).rounded(20).hover(.hex(0xe0fcaf)).control();
@@ -272,7 +277,7 @@ pub const State = struct {
         }
         if (empty) {
             title(c, "Start here");
-            for ([_]struct { Page, Str, Str, Str }{ .{ .explorer, "magnifyingglass", "Explore Base", "Look up a block, transaction or smart account" }, .{ .apps, "square.stack.3d.up", "Open an app", "Check a Uniswap quote or a Compound position" }, .{ .studio, "hammer", "Build in Studio", "Save and run your own WebView app" } }) |item| {
+            for ([_]struct { Page, Str, Str, Str }{ .{ .explorer, "magnifyingglass", "Explore Ethereum", "Look up a block, transaction or smart account" }, .{ .apps, "square.stack.3d.up", "Open an app", "Check a Uniswap quote or a Compound position" }, .{ .studio, "hammer", "Build in Studio", "Save and run your own WebView app" } }) |item| {
                 const card = row(c).p(18).bg(white).rounded(15).border(line).hover(.hex(0xedf4e8)).control();
                 defer card.end();
                 icon(c, item[1], pine);
@@ -292,9 +297,9 @@ pub const State = struct {
             const header = row(c);
             title(c, "Assets");
             ui.spacer(c);
-            note(c, if (ac.block.len == 0) "Use Sync to read balances" else c.print("Base block {s}", .{ac.block}));
+            note(c, if (ac.block.len == 0) "Use Sync to read balances" else c.print("Ethereum block {s}", .{ac.block}));
             header.end();
-            for ([_]Str{ "ETH", "USDC", "ETH · Ethereum cache" }, [_]Str{ ac.eth, ac.usdc, ac.l1 }) |asset, balance| {
+            for ([_]Str{ "ETH", "USDC" }, [_]Str{ ac.eth, ac.usdc }) |asset, balance| {
                 const r = row(c);
                 defer r.end();
                 label(c, asset, 15, ink);
@@ -309,7 +314,7 @@ pub const State = struct {
         if (eq(ac.kind, "Keychain")) {
             const pane = box(c);
             defer pane.end();
-            title(c, "Send ETH on Base");
+            title(c, "Send ETH on Ethereum");
             input(c, &s.b.to, "Recipient address");
             const r = row(c);
             defer r.end();
@@ -397,7 +402,12 @@ pub const State = struct {
             const controls = row(c);
             defer controls.end();
             input(c, &s.b.filter, "Search local history by hash, event or address");
-            if (ac.block.len > 0 and button(c, "Load 100 earlier blocks", false)) try s.run(.older, .{ .owner = ac.addr });
+            if (s.mode != .light and ac.block.len > 0 and button(c, "Load 100 earlier blocks", false)) try s.run(.older, .{ .owner = ac.addr });
+        }
+        if (!small and s.mode == .light) {
+            note(c, "Light snapshots   ·   Use full or trusted mode for transfer and UserOp logs.");
+            const snapshots = try s.db.rows(c.alloc(), "SELECT block,balance,usdc FROM snapshots WHERE owner=? ORDER BY block DESC LIMIT 10", &.{ac.addr});
+            for (snapshots) |item| note(c, c.print("#{s}    {s} ETH    {s} USDC", .{ item[0], item[1], item[2] }));
         }
         const q = if (small) "" else s.b.filter.text();
         const rows = try s.db.rows(c.alloc(), "SELECT block,kind,detail,tx,op FROM activity WHERE owner=? AND instr(lower(kind||detail||tx||op),lower(?))>0 ORDER BY block DESC LIMIT 100", &.{ ac.addr, q });
@@ -434,7 +444,7 @@ pub const State = struct {
         const a = c.alloc();
         const pane = box(c);
         defer pane.end();
-        title(c, "Base explorer");
+        title(c, "Ethereum explorer");
         const r = row(c);
         input(c, &s.b.query, "Address, block number, transaction or UserOp hash");
         if (button(c, "Latest", false)) s.b.query.set("latest");
@@ -442,7 +452,7 @@ pub const State = struct {
         const lookup = button(c, "Look up", true);
         r.end();
         if (lookup) try s.run(.explore, .{ .value = query });
-        note(c, "UserOps are matched against indexed records and the last 100 blocks.");
+        note(c, if (s.mode == .light) "Light supports addresses and latest. For receipts and history, select full or trusted mode." else "UserOps are matched against indexed records and the last 100 blocks.");
         for (try s.db.rows(a, "SELECT body FROM history WHERE q=?", &.{query})) |item| {
             badge(c, "Local copy");
             copy(c, item[0]);
@@ -465,18 +475,18 @@ pub const State = struct {
             const b = box(c);
             defer b.end();
             const head = row(c);
-            title(c, "Uniswap v3  /  Aerodrome");
+            title(c, "Uniswap v3  /  Uniswap v2");
             badge(c, "Metal   /   Quote");
             head.end();
-            note(c, "WETH → USDC   ·   Base   ·   Compare read-only quotes from each protocol");
+            note(c, "WETH → USDC   ·   Ethereum   ·   Compare read-only quotes from each protocol");
             const r = row(c);
             input(c, &s.b.quote, "Amount in WETH");
             const uni = button(c, "Uniswap", true);
-            const aero = button(c, "Aerodrome", false);
+            const v2 = button(c, "Uniswap v2", false);
             r.end();
-            if (uni or aero) try s.run(if (uni) .quote else .aero, .{ .value = s.b.quote.text() });
+            if (uni or v2) try s.run(if (uni) .quote else .v2, .{ .value = s.b.quote.text() });
             note(c, c.print("Uniswap     {s}", .{try s.db.get(a, "quote", "No cached quote")}));
-            note(c, c.print("Aerodrome     {s}", .{try s.db.get(a, "aero", "No cached quote")}));
+            note(c, c.print("Uniswap v2     {s}", .{try s.db.get(a, "v2", "No cached quote")}));
         }
         {
             const b = box(c);
@@ -503,7 +513,7 @@ pub const State = struct {
                 defer r.end();
                 input(c, &s.b.amount, "Amount in ETH");
                 if (button(c, "Review deposit", true)) try s.run(.wrap, .{ .owner = ac.addr, .value = s.b.amount.text() });
-            } else note(c, "Select a Keychain account to wrap ETH on Base.");
+            } else note(c, "Select a Keychain account to wrap ETH on Ethereum.");
         }
         const b = box(c);
         defer b.end();
@@ -594,7 +604,7 @@ pub const State = struct {
         const pane = box(c);
         defer pane.end();
         title(c, "Ethereum mainnet   /   ZEVM");
-        note(c, "Light verifies proofs. Trusted follows an upstream fork. Full runs a local execution node.");
+        note(c, "Light checks proofs. Full runs a local execution node. Trusted uses the upstream RPC directly.");
         const r = row(c);
         var requested: ?node.Mode = null;
         for ([_]node.Mode{ .light, .trusted, .full }) |mode| {
@@ -615,14 +625,14 @@ pub const State = struct {
         note(c, s.status);
         if (button(c, "Check node", false)) try s.job.start(.status, .{ .mode = s.mode }, null);
         ui.divider(c);
-        title(c, "Base mainnet   /   Trusted RPC");
-        note(c, "Base uses an independent endpoint. Sync sends the selected address to both networks.");
-        note(c, "Set FIELD_BASE_RPC to point at your own Base node.");
-        label(c, if (eq(s.job.url, "https://base.drpc.org")) "https://base.drpc.org" else "Custom endpoint", 14, pine);
-        note(c, "Personal data is stored in ~/.field-wallet/base.sqlite on this Mac.");
+        title(c, "Ethereum mainnet   /   Chain ID 1");
+        note(c, "Light and full use local ZEVM. There is no automatic switch to trusted RPC.");
+        note(c, "Light and trusted queries may disclose addresses to the execution provider.");
+        label(c, if (eq(s.job.url, "https://eth.drpc.org")) "https://eth.drpc.org" else "Custom endpoint", 14, pine);
+        note(c, "Personal data is stored in ~/.field-wallet/ethereum.sqlite on this Mac.");
         ui.divider(c);
         title(c, "Signing policy");
-        note(c, "ML-DSA-65 signs a local authorization record. Base enforces secp256k1 only.");
+        note(c, "ML-DSA-65 signs a local authorization record. Ethereum enforces secp256k1 only.");
         label(c, "Experimental software. No backup or post-quantum protection on chain.", 13, ochre);
     }
     fn confirm(s: *State, c: *C, t: sign.Tx) !void {
@@ -632,13 +642,13 @@ pub const State = struct {
         const pane = box(c);
         defer pane.end();
         title(c, if (t.wrap) "Review WETH deposit" else "Review ETH transfer");
-        badge(c, "Base mainnet   ·   8453");
+        badge(c, "Ethereum mainnet   ·   1");
         label(c, c.print("{s} ETH", .{try sign.units(a, t.value, 18)}), 29, ink);
         label(c, c.print("From    {s}", .{t.from}), 16, ink);
         label(c, c.print("To         {s}", .{t.to}), 16, ink);
         note(c, c.print("Nonce {d}   ·   Gas limit {d}   ·   Data {s}", .{ t.nonce, t.gas, t.data() }));
-        note(c, c.print("Max execution fee {s} ETH   +   variable L1 and operator fees", .{try sign.units(a, @as(u256, t.fee) * t.gas, 18)}));
-        label(c, "This sends real funds. Check the recipient in full. Base only verifies ECDSA.", 14, ochre);
+        note(c, c.print("Max execution fee {s} ETH", .{try sign.units(a, @as(u256, t.fee) * t.gas, 18)}));
+        label(c, "This sends real funds. Check the recipient in full. Ethereum only verifies ECDSA.", 14, ochre);
         const r = row(c);
         defer r.end();
         if (button(c, "Cancel", false)) {
@@ -651,7 +661,7 @@ pub const State = struct {
             s.review = null;
             const signed = try t.authorize(a);
             try s.db.exec("INSERT OR REPLACE INTO approvals(hash,address,pubkey,signature,digest) VALUES(?,?,?,?,?)", &.{ signed.txid, t.from, signed.pubkey, signed.signature, signed.digest });
-            try s.job.start(.broadcast, .{}, signed);
+            try s.job.start(.broadcast, .{ .mode = s.mode }, signed);
             s.msg = "Broadcasting…";
         }
     }

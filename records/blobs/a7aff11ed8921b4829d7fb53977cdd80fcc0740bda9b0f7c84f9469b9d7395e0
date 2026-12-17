@@ -1,16 +1,16 @@
-//! Base mainnet, constrained type-2 envelopes. Signing is only called from the native review.
+//! Ethereum mainnet, constrained type-2 envelopes. Signing is only called from the native review.
 const std = @import("std");
 const Ecdsa = std.crypto.sign.ecdsa.EcdsaSecp256k1Sha256;
 const Curve = Ecdsa.Curve;
 const PQ = std.crypto.sign.mldsa.MLDSA65;
 const A = std.mem.Allocator;
 const Str = []const u8;
-const service = "app.tevm.field.base.v1";
+const service = "app.tevm.field.ethereum.v1";
 extern fn SecKeychainAddGenericPassword(?*anyopaque, u32, [*]const u8, u32, [*]const u8, u32, *const anyopaque, ?*anyopaque) i32;
 extern fn SecKeychainFindGenericPassword(?*anyopaque, u32, [*]const u8, u32, [*]const u8, *u32, *?[*]u8, ?*anyopaque) i32;
 extern fn SecKeychainItemFreeContent(?*anyopaque, ?[*]u8) i32;
 extern fn arc4random_buf(*anyopaque, usize) void;
-pub const weth = "0x4200000000000000000000000000000000000006";
+pub const weth = "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2";
 pub fn hash(bytes: Str) [32]u8 {
     var out: [32]u8 = undefined;
     std.crypto.hash.sha3.Keccak256.hash(bytes, &out, .{});
@@ -94,7 +94,7 @@ pub const Tx = struct {
         _ = try std.fmt.hexToBytes(&dst, t.to[2..]);
         if (std.mem.allEqual(u8, &dst, 0)) return error.BurnAddress;
         var b: std.ArrayList(u8) = .empty;
-        for ([_]u256{ 8453, t.nonce, t.tip, t.fee, t.gas }) |v| try number(a, &b, v);
+        for ([_]u256{ 1, t.nonce, t.tip, t.fee, t.gas }) |v| try number(a, &b, v);
         try b.append(a, 0x94);
         try b.appendSlice(a, &dst);
         try number(a, &b, t.value);
@@ -179,9 +179,9 @@ test "amount, EIP55 and transfer guardrails" {
     try std.testing.expectEqualStrings("1.000000000000000001", try units(a, try amount("1.000000000000000001"), 18));
     try std.testing.expectError(error.InvalidAmount, amount("1e9"));
     try std.testing.expectError(error.InvalidAmount, amount("1.0000000000000000001"));
-    try std.testing.expectError(error.BadChecksum, address(a, "0x833589fcD6eDb6E08f4c7C32D4f71b54bdA02913"));
+    try std.testing.expectError(error.BadChecksum, address(a, "0xA0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"));
 }
-test "Base authorization and EIP-1559 with a public test key" {
+test "Ethereum authorization and EIP-1559 with a public test key" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
@@ -190,8 +190,8 @@ test "Base authorization and EIP-1559 with a public test key" {
     var t = Tx{ .from = "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf", .to = weth, .value = 1, .fee = 2000000, .tip = 100000, .gas = 45000, .nonce = 7, .wrap = true };
     const signed = try sign(t, a, &seeds);
     // ethers v6 recovered the expected signer from this Zig envelope.
-    try std.testing.expectEqualStrings("0x2b7df32ccde26518e8da1e0b7bbf998b659e766113cd0c4eee0ac85821ecf9b7", signed.digest);
-    try std.testing.expectEqualStrings("0x1577f21c2bc564a85df432e402e828520c810bf1fc8680127f9715e68fa43062", signed.txid);
+    try std.testing.expectEqualStrings("0xc152f226e0c8cc6d964465321d46a4970e0e63b8ed593267b64aa4fefa568ce5", signed.digest);
+    try std.testing.expectEqualStrings("0x2bc0e928fd376c329b92ee80338a8ada82c87e416f7b6ac3f2ae9a0a1a82049f", signed.txid);
     try std.testing.expectEqual(6620, signed.signature.len);
     try verifyApproval(signed.pubkey, signed.signature, signed.digest);
     const altered = try hex(a, &hash("tamper"));

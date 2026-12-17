@@ -1,6 +1,6 @@
 # Probe
 
-Provide an explicit read-only Base probe against a public WETH contract, never a user database.
+Provide an explicit read-only Ethereum probe against a public WETH contract, never a user database.
 
 ## Tests first
 

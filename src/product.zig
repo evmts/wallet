@@ -3,7 +3,7 @@ pub const title = "Field";
 pub const accent = 0xd1fb8b;
 pub const External = struct { name: []const u8, url: []const u8 };
 pub const web = [_]External{
-    .{ .name = "Coinbase", .url = "https://www.coinbase.com/" },
-    .{ .name = "Farcaster", .url = "https://farcaster.xyz/" },
-    .{ .name = "Zora", .url = "https://zora.co/" },
+    .{ .name = "Aave", .url = "https://app.aave.com/" },
+    .{ .name = "ENS", .url = "https://app.ens.domains/" },
+    .{ .name = "OpenSea", .url = "https://opensea.io/" },
 };

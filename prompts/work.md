@@ -1,6 +1,6 @@
 # Work
 
-Keep blocking RPC work off the UI thread. Serialize jobs, copy inputs and separate review from broadcast.
+Keep blocking RPC work off the UI thread. Route chain ID 1 through ZEVM for light and full, with direct upstream access only in trusted mode. Serialize jobs, copy inputs and separate review from broadcast.
 
 ## Tests first
 

@@ -1,3 +1,0 @@
-# Work
-
-Keep blocking RPC work off the UI thread. Serialize jobs, copy inputs and separate review from broadcast.

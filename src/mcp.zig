@@ -24,20 +24,20 @@ fn tools(a: A) !V {
         tool("navigate", "Show a native wallet screen.", .{ .page = .{ .type = "string", .@"enum" = [_]Str{ "portfolio", "accounts", "activity", "explorer", "apps", "studio", "agents", "network" } } }, &.{"page"}),
         tool("create_panel", "Pin a live native metric to the portfolio.", .{ .title = string, .metric = .{ .type = "string", .@"enum" = [_]Str{ "eth", "usdc", "block", "activity", "quote", "compound" } } }, &.{ "title", "metric" }),
         tool("create_webapp", "Save HTML/CSS/JS in Studio for manual inspection and launch. No automatic execution.", .{ .name = string, .html = string }, &.{ "name", "html" }),
-        tool("lookup", "Get a locally cached Base explorer query by address, hash or block number.", .{ .query = string }, &.{"query"}),
-        tool("show_query", "Show a saved Base explorer result in the app.", .{ .query = string }, &.{"query"}),
+        tool("lookup", "Get a locally cached Ethereum explorer query by address, hash or block number.", .{ .query = string }, &.{"query"}),
+        tool("show_query", "Show a saved Ethereum explorer result in the app.", .{ .query = string }, &.{"query"}),
     }));
 }
 pub fn snapshot(db: DB, a: A) !Str {
     return json(a, .{
-        .chainId = 8453,
+        .chainId = 1,
         .source = "cached trusted RPC",
         .accounts = try db.rows(a, "SELECT address,label,kind,balance,usdc,block FROM wallets ORDER BY rowid", &.{}),
         .accountFields = [_]Str{ "address", "label", "kind", "eth", "usdc", "block" },
         .events = try db.rows(a, "SELECT owner,tx,block,kind,detail,op FROM activity ORDER BY block DESC LIMIT 50", &.{}),
         .eventFields = [_]Str{ "owner", "tx", "block", "kind", "detail", "userOpHash" },
         .quote = try db.get(a, "quote", ""),
-        .aerodrome = try db.get(a, "aero", ""),
+        .uniswapV2 = try db.get(a, "v2", ""),
         .compound = try db.rows(a, "SELECT substr(k,10),v FROM settings WHERE k LIKE 'compound:%'", &.{}),
     });
 }
@@ -96,7 +96,7 @@ pub fn process(db: DB, a: A, line: Str) !?Str {
     if (eq(method, "initialize")) {
         const version = field(params, "protocolVersion");
         const legacy = eq(version, "2024-11-05") or eq(version, "2025-03-26") or eq(version, "2025-06-18");
-        return try respond(a, id, .{ .protocolVersion = if (legacy) version else "2025-11-25", .capabilities = .{ .tools = .{ .listChanged = false } }, .serverInfo = .{ .name = "field", .version = "0.0.0" } });
+        return try respond(a, id, .{ .protocolVersion = if (legacy) version else "2025-11-25", .capabilities = .{ .tools = .{ .listChanged = false } }, .serverInfo = .{ .name = "field", .version = "0.0.1" } });
     }
     if (eq(method, "ping")) return try respond(a, id, try rpc.parse(a, "{}"));
     if (eq(method, "tools/list")) return try respond(a, id, .{ .tools = try tools(a) });

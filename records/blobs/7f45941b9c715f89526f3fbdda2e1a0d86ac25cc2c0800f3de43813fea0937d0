@@ -18,7 +18,7 @@ pub const Node = struct {
     mode: Mode = .light,
     pub fn init(p: std.process.Init, dir: Str) !Node {
         const a = p.arena.allocator();
-        return .{ .io = p.io, .dir = dir, .bin = p.environ_map.get("FIELD_ZEVM") orelse try fmt(a, "{s}/zevm", .{try std.process.executableDirPathAlloc(p.io, a)}), .beacon = p.environ_map.get("FIELD_BEACON") orelse "https://ethereum-beacon-api.publicnode.com", .execution = p.environ_map.get("FIELD_EXECUTION") orelse "https://ethereum-rpc.publicnode.com", .checkpoint = p.environ_map.get("FIELD_CHECKPOINT") };
+        return .{ .io = p.io, .dir = dir, .bin = p.environ_map.get("FIELD_ZEVM") orelse try fmt(a, "{s}/zevm", .{try std.process.executableDirPathAlloc(p.io, a)}), .beacon = p.environ_map.get("FIELD_BEACON") orelse "https://ethereum-beacon-api.publicnode.com", .execution = p.environ_map.get("FIELD_EXECUTION") orelse "https://eth.drpc.org", .checkpoint = p.environ_map.get("FIELD_CHECKPOINT") };
     }
     pub fn stop(n: *Node) void {
         if (n.child) |*child| child.kill(n.io);
@@ -47,15 +47,15 @@ pub const Node = struct {
         n.child = try std.process.spawn(n.io, .{ .argv = args.items, .cwd = .{ .path = n.dir }, .stdin = .ignore, .stdout = .ignore });
     }
 };
+pub fn ready(c: rpc.Client) !bool {
+    const state = try c.call("zevm_lightSyncStatus", [0]Str{});
+    const flag = rpc.get(state, "ready");
+    return flag == .bool and flag.bool and rpc.eq(rpc.field(state, "network"), "mainnet");
+}
 pub fn status(a: A, mode: Mode) !Str {
     const c = rpc.Client{ .a = a, .url = local };
     try c.chain(1);
-    if (mode == .light) {
-        const state = try c.call("zevm_lightSyncStatus", [0]Str{});
-        const ready = rpc.get(state, "ready");
-        if (ready != .bool or !ready.bool or !rpc.eq(rpc.field(state, "network"), "mainnet")) return "Light · syncing";
-        return "Light · synced";
-    }
+    if (mode == .light) return if (try ready(c)) "Light · synced" else "Light · syncing";
     const h = try rpc.quantity(u64, rpc.text(try c.call("eth_blockNumber", [0]Str{})));
     return fmt(a, "{s} · #{d}", .{ if (mode == .full) "Full" else "Trusted", h });
 }

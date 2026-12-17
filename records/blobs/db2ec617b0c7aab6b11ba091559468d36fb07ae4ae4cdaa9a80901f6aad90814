@@ -1,3 +1,0 @@
-# Probe
-
-Provide an explicit read-only Base probe against a public WETH contract, never a user database.

@@ -2,7 +2,6 @@ const std = @import("std");
 const Str = []const u8;
 const A = std.mem.Allocator;
 const Value = std.json.Value;
-extern fn usleep(u32) c_int;
 extern fn curl_easy_init() ?*anyopaque;
 extern fn curl_easy_cleanup(*anyopaque) void;
 extern fn curl_easy_setopt(*anyopaque, c_int, ...) c_int;
@@ -49,9 +48,9 @@ pub fn quantity(comptime T: type, s: Str) !T {
 pub const Client = struct {
     a: A,
     url: Str,
+    light: bool = false,
     pub fn call(c: Client, method: Str, params: anytype) !Value {
         if (!std.mem.startsWith(u8, c.url, "https://") and !std.mem.startsWith(u8, c.url, "http://127.0.0.1:")) return error.InsecureEndpoint;
-        if (eq(c.url, "https://base.drpc.org")) _ = usleep(300_000);
         const payload = try json(c.a, .{ .jsonrpc = "2.0", .id = 1, .method = method, .params = params });
         const body = try c.a.dupeSentinel(u8, payload, 0);
         const url = try c.a.dupeSentinel(u8, c.url, 0);
@@ -64,7 +63,7 @@ pub const Client = struct {
         // TIMEOUT_MS, NOSIGNAL and FAILONERROR. No redirects or insecure TLS.
         if (curl_easy_setopt(h, 10002, url.ptr) != 0 or curl_easy_setopt(h, 10023, headers) != 0 or
             curl_easy_setopt(h, 10015, body.ptr) != 0 or curl_easy_setopt(h, 20011, &Response.write) != 0 or
-            curl_easy_setopt(h, 10001, &response) != 0 or curl_easy_setopt(h, 155, @as(c_long, 9000)) != 0 or
+            curl_easy_setopt(h, 10001, &response) != 0 or curl_easy_setopt(h, 155, @as(c_long, if (c.light) 45000 else 12000)) != 0 or
             curl_easy_setopt(h, 99, @as(c_long, 1)) != 0 or curl_easy_setopt(h, 45, @as(c_long, 1)) != 0) return error.Transport;
         if (curl_easy_perform(h) != 0) return error.RpcUnavailable;
         const reply = try parse(c.a, response.bytes.items);

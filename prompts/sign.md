@@ -1,6 +1,6 @@
 # Sign
 
-Guard exact wei amounts and EIP-55 addresses. Protect secrets in macOS Keychain. Verify local ML-DSA-65 approval and secp256k1 Base transactions separately.
+Guard exact wei amounts and EIP-55 addresses. Protect secrets in macOS Keychain. Verify local ML-DSA-65 approval and secp256k1 Ethereum transactions separately.
 
 ## Tests first
 

@@ -21,7 +21,7 @@ pub fn location(a: std.mem.Allocator, home: Str) ![:0]const u8 {
     const dir = try std.fmt.allocPrintSentinel(a, "{s}/.field-wallet", .{home}, 0);
     _ = mkdir(dir, 0o700);
     if (chmod(dir, 0o700) != 0) return error.PrivateDirectory;
-    return std.fmt.allocPrintSentinel(a, "{s}/base.sqlite", .{dir}, 0);
+    return std.fmt.allocPrintSentinel(a, "{s}/ethereum.sqlite", .{dir}, 0);
 }
 
 pub const Row = []const Str;
@@ -37,7 +37,8 @@ pub const DB = struct {
         for ([_]Str{
             "PRAGMA journal_mode=WAL",
             "CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY,v TEXT NOT NULL)",
-            "CREATE TABLE IF NOT EXISTS wallets(address TEXT PRIMARY KEY, label TEXT, kind TEXT, balance TEXT, usdc TEXT, block INTEGER, l1 TEXT)",
+            "CREATE TABLE IF NOT EXISTS snapshots(owner TEXT,block INTEGER,balance TEXT,usdc TEXT,PRIMARY KEY(owner,block))",
+            "CREATE TABLE IF NOT EXISTS wallets(address TEXT PRIMARY KEY, label TEXT, kind TEXT, balance TEXT, usdc TEXT, block INTEGER)",
             "CREATE TABLE IF NOT EXISTS activity(owner TEXT, tx TEXT, idx TEXT, block INTEGER, kind TEXT, detail TEXT, op TEXT, PRIMARY KEY(owner,tx,idx))",
             "CREATE INDEX IF NOT EXISTS recent ON activity(owner,block DESC)",
             "CREATE INDEX IF NOT EXISTS operations ON activity(op)",
