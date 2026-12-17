@@ -1,0 +1,13 @@
+.{
+    .name = .wallet,
+    .version = "0.1.0",
+    .fingerprint = 0x7c68921fb04abe25,
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{
+        .nanoui = .{
+            .url = "git+https://github.com/justrach/nanoui#c63de1042c478e41793f0a0078b19dd0fd1bab58",
+            .hash = "nanoui-0.15.0-we0KMaQegACIVoDJyZvScJBQrglNIcfPV54rup8__ZcC",
+        },
+    },
+    .paths = .{ "src", "Info.plist", "build.zig", "build.zig.zon" },
+}
