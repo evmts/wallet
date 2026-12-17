@@ -16,7 +16,7 @@ const Page = mcp.Page;
 const ink = ui.Color.hex(0x142d27);
 const muted = ui.Color.hex(0x62746c);
 const pine = ui.Color.hex(0x103b32);
-const lime = ui.Color.hex(0xd1fb8b);
+const lime = ui.Color.hex(product.accent);
 const paper = ui.Color.hex(0xf6f7f2);
 const white = ui.Color.hex(0xffffff);
 const line = ui.Color.hex(0xdfe6dc);
@@ -83,8 +83,9 @@ const Account = struct {
         return .{ .addr = r[0], .name = r[1], .kind = r[2], .eth = r[3], .usdc = r[4], .block = r[5], .l1 = r[6] };
     }
 };
-const External = struct { name: Str, url: Str };
-const web = [_]External{ .{ .name = "Coinbase", .url = "https://www.coinbase.com/" }, .{ .name = "Farcaster", .url = "https://farcaster.xyz/" }, .{ .name = "Zora", .url = "https://zora.co/" } };
+const product = @import("product.zig");
+const External = product.External;
+const web = product.web;
 pub const State = struct {
     db: store.DB,
     job: work.Job,
@@ -199,7 +200,7 @@ pub const State = struct {
                 const mark = ui.div(c).row().gap(3).itemsEnd().h(26);
                 for ([_]f32{ 15, 25, 20 }) |h| ui.div(c).w(6).h(h).rounded(3).bg(lime).end();
                 mark.end();
-                ui.text(c, "Field", .{ .size = 25, .weight = .bold, .color = white });
+                ui.text(c, product.title, .{ .size = 25, .weight = .bold, .color = white });
             }
             for (screens, icons, 0..) |name, symbol, i| {
                 const p: Page = @fromBackingInt(@intCast(i));
@@ -570,7 +571,7 @@ pub const State = struct {
         const pane = box(c);
         defer pane.end();
         title(c, "Local MCP access");
-        note(c, "Launch Field with the argument mcp from a stdio client.");
+        note(c, "Launch " ++ product.title ++ " with the argument mcp from a stdio client.");
         note(c, "While enabled, connected clients can read all indexed accounts and recent activity,");
         note(c, "navigate, pin native metrics and save WebView code for inspection.");
         note(c, "Agents cannot sign, open apps, or change your node.");

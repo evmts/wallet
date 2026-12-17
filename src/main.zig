@@ -38,7 +38,7 @@ pub fn main(init: std.process.Init) !void {
     }
     // Keep NanoUI development playback flags away from the signing window.
     for (args[1..]) |arg| if (std.mem.startsWith(u8, arg, "--nanoui")) return error.UnsupportedOption;
-    const app = try nano.App.create(init, .{ .name = "Field" });
+    const app = try nano.App.create(init, .{ .name = @import("product.zig").title });
     defer app.destroy();
     var client = try node.Node.init(init, path[0 .. path.len - "/base.sqlite".len]);
     defer client.stop();
@@ -48,7 +48,7 @@ pub fn main(init: std.process.Init) !void {
     state.begin() catch |e| {
         state.msg = @errorName(e);
     };
-    state.window = try app.newWindow(.{ .title = "Field   /   Base", .width = 1110, .height = 794, .min_width = 970, .min_height = 670, .on_close = .{ .ctx = &state, .func = close }, .theme = view.theme, .content = .{ .view = .init(&state, State.view) } });
+    state.window = try app.newWindow(.{ .title = @import("product.zig").title ++ "   /   Base", .width = 1110, .height = 794, .min_width = 970, .min_height = 670, .on_close = .{ .ctx = &state, .func = close }, .theme = view.theme, .content = .{ .view = .init(&state, State.view) } });
     nano.App.after(350, &state, State.tick);
     if (rpc.eq(cmd, "window-probe")) {
         try state.open("Studio smoke test", "/", "<!doctype html><title>Local test</title><h1>Local preview</h1>", false);

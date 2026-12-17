@@ -1,0 +1,3 @@
+# Contracts
+
+Define JSON-RPC clients with chain enforcement, HTTPS or numeric loopback only, typed quantities and bounded responses.

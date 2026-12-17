@@ -1,0 +1,6 @@
+const std = @import("std");
+const api = @import("work.zig");
+test "work contract" {
+    const job = api.Job{ .path = ":memory:", .url = "" };
+    try std.testing.expect(job.input.mode == .light and job.signed == null and job.tx == null and job.thread == null);
+}

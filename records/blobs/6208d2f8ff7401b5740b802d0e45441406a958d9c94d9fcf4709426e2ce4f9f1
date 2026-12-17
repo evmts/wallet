@@ -1,0 +1,5 @@
+const std = @import("std");
+const api = @import("probe.zig");
+test "probe contract" {
+    try std.testing.expectError(error.InsecureEndpoint, api.run(std.testing.allocator, "http://example.com"));
+}

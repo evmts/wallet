@@ -96,7 +96,7 @@ pub fn process(db: DB, a: A, line: Str) !?Str {
     if (eq(method, "initialize")) {
         const version = field(params, "protocolVersion");
         const legacy = eq(version, "2024-11-05") or eq(version, "2025-03-26") or eq(version, "2025-06-18");
-        return try respond(a, id, .{ .protocolVersion = if (legacy) version else "2025-11-25", .capabilities = .{ .tools = .{ .listChanged = false } }, .serverInfo = .{ .name = "field", .version = "0.1.0" } });
+        return try respond(a, id, .{ .protocolVersion = if (legacy) version else "2025-11-25", .capabilities = .{ .tools = .{ .listChanged = false } }, .serverInfo = .{ .name = "field", .version = "0.0.0" } });
     }
     if (eq(method, "ping")) return try respond(a, id, try rpc.parse(a, "{}"));
     if (eq(method, "tools/list")) return try respond(a, id, .{ .tools = try tools(a) });

@@ -1,0 +1,7 @@
+const std = @import("std");
+const api = @import("rpc.zig");
+test "contracts contract" {
+    try std.testing.expectEqual(@as(u64, 8453), try api.quantity(u64, "0x2105"));
+    try std.testing.expectError(error.BadQuantity, api.quantity(u64, "0x"));
+    try std.testing.expectError(error.BadQuantity, api.quantity(u64, "8453"));
+}

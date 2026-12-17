@@ -1,5 +1,12 @@
 # Field
 
+> [!WARNING]
+> **0.0.0 is new and unsafe to use.** Use watch-only addresses. Do not deposit funds or use real keys.
+
+![Field opens a saved Base address offline, compares cached quotes and shows the node modes](docs/field.gif)
+
+The demo watches the public Base WETH contract. Balances and read-only quotes are cached snapshots.
+
 Field is an experimental local-first macOS wallet for Base. The application is Zig 0.17.1 with [NanoUI](https://github.com/justrach/nanoui), Metal, WebKit, macOS Keychain, system libcurl and SQLite. The bundled [ZEVM](https://github.com/evmts/zevm/tree/76684002346cd5c49962136ac38a3f576fb801fb) process uses Zig 0.15.2 with [Voltaire and Guillotine pinned upstream](https://github.com/evmts/zevm/blob/76684002346cd5c49962136ac38a3f576fb801fb/native-dependencies.json). ZEVM brings its own native dependencies, including Voltaire's Rust crypto archive.
 
 **Use watch-only accounts for evaluation.** Signing is experimental, unaudited and on Base mainnet. There is no backup, key export or recovery flow. Losing access to this Mac's Keychain can permanently lose access to funds. Do not fund generated accounts.
@@ -102,3 +109,28 @@ MCP cannot sign, broadcast, open WebViews, request secrets or change the node mo
 ## Integration references
 
 [Base chain ID](https://docs.base.org/base-chain/api-reference/ethereum-json-rpc-api/eth_chainId) · [USDC](https://developers.circle.com/stablecoins/usdc-contract-addresses) · [Uniswap deployments](https://developers.uniswap.org/docs/protocols/v3/deployments/v3-base-deployments) · [Aerodrome contracts](https://github.com/aerodrome-finance/contracts) · [Compound III deployment](https://github.com/compound-finance/comet/blob/main/deployments/base/usdc/roots.json) · [ERC-4337](https://ercs.ethereum.org/ERCS/erc-4337) · [EntryPoint releases](https://github.com/eth-infinitism/account-abstraction/releases)
+
+## Regenerate Field
+
+[Smithers Factory](https://factory.smithers.sh/) runs the [build graph](Factory.vibe) with Node 24 or 26, Bun 1.4.4+ and Zig 0.17.1. The wallet remains Zig. Edit the sidebar title, accent or HTTPS app list in [products/default.json](products/default.json), then run these commands from a clean checkout.
+
+```sh
+bun install --frozen-lockfile --ignore-scripts
+bun run compile
+bun run plan
+bun run regenerate
+bun run test:factory
+bun run ci
+```
+
+Regeneration replays the reviewed records into a fresh directory and updates managed Zig files. A settings edit renders one module locally. No model or API key is needed. The bundle name, Keychain service and data directory stay fixed. Review any new hosted domains before loading them.
+
+For behavior changes edit a [module brief](prompts). Run `mkdir -p .vibe/answers` and `node factory.mjs plan --answers .vibe/answers --packets .vibe/round1`. Each JSON packet requests a test or implementation. Put the raw Zig answer in `.vibe/answers/<stepKey>.txt` and repeat with a fresh packet directory until all inputs are resolved. Use `node factory.mjs record --answers .vibe/answers --out .vibe/candidate`. Inspect the generated files and records before executing any code. Verify in isolation with `node factory.mjs ci --records .vibe/candidate/records --reviewed`. Promote the reviewed records directory, digest and identity file together, regenerate, then run both test commands. See [provenance](NOTICE.md).
+
+## CI and usage
+
+The [Smithers Cloud workflow](.smithers/workflows/ci.ts) requests Linux checks on main pushes. Run `node checks/run.mjs` in the Smithers Debian image or on a Mac. CI checks replay against the checkout, changes the spec in isolation and runs the Zig suite. macOS also compiles the executable and renders a Metal preview. CI skips live transactions, chain sync and ZEVM packaging.
+
+[The Mac mini runner](checks/mini.sh) polls only trusted main under launchd. Install the script outside the checkout with Zig under `~/.local/share/field-ci/zig-aarch64-macos-0.17.1`. It uses a fresh job directory and a separate home. Main writers can run code on this host. Do not point it at untrusted branches. Logs and `usage.jsonl` stay in the runner directory.
+
+Each receipt shows elapsed time, estimated list price and zero billed by this runner. The [estimate](checks/meter.mjs) uses $0.30/hour for Linux and a provisional $5.01/hour for macOS. The latter doubles a [reported M4 Pro reservation of $60.08 per day](https://www.sandcovery.com/providers/daytonamacos), rounded up to a cent per hour at full utilization. [Daytona charges a whole reservation](https://www.daytona.com/docs/macos-sandboxes/reservations). Verify the regional quote and utilization before using this for pricing. The runner never rents a Mac, reserves credit or submits a payment.

@@ -1,0 +1,7 @@
+const std = @import("std");
+const api = @import("base.zig");
+test "base contract" {
+    const db = try @import("store.zig").DB.open(":memory:");
+    defer db.close();
+    try std.testing.expectError(error.InvalidAddress, api.index(.{ .url = "offline", .a = std.testing.allocator }, db, "0x11", false));
+}

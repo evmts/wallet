@@ -1,0 +1,9 @@
+const std = @import("std");
+const api = @import("view.zig");
+test "view contract" {
+    const db = try @import("store.zig").DB.open(":memory:");
+    defer db.close();
+    var state = api.State{ .db = db, .job = .{ .path = ":memory:", .url = "" }, .alloc = std.testing.allocator };
+    defer state.deinit();
+    try std.testing.expect(state.page == .portfolio and !state.agents and state.external == null and state.review == null);
+}

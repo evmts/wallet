@@ -24,6 +24,14 @@ pub fn build(b: *std.Build) void {
     if (zevm) |path| run.setEnvironmentVariable("FIELD_ZEVM", path);
     run.addPassthruArgs();
     b.step("run", "Open Field").dependOn(&run.step);
-    const tests = b.addTest(.{ .root_module = m });
+    const factory = b.option(bool, "factory-tests", "Run generated contract tests") orelse false;
+    const suite = if (factory) b.createModule(.{ .root_source_file = b.path("src/factory_tests.zig"), .target = target, .optimize = optimize, .link_libc = true }) else m;
+    if (factory) {
+        suite.addImport("nanoui", nano.module("nanoui"));
+        suite.linkSystemLibrary("sqlite3", .{});
+        suite.linkSystemLibrary("curl", .{});
+        suite.linkFramework("Security", .{});
+    }
+    const tests = b.addTest(.{ .root_module = suite });
     b.step("test", "Run wallet tests").dependOn(&b.addRunArtifact(tests).step);
 }

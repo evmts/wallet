@@ -1,0 +1,11 @@
+# Integration
+
+Wire the UI, local database, node and stdio MCP into a Zig 0.17.1 executable. Include an offline Metal preview and test navigation with a temporary in-memory wallet.
+
+## Tests first
+
+Check the entry point and that all bundled apps use HTTPS.
+
+## Implementation
+
+Implement src/main.zig in Zig 0.17.1 for Apple Silicon. Follow the interface and contract tests. Preserve the local trust boundaries.

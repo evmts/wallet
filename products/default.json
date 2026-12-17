@@ -1,0 +1,28 @@
+{
+  "id": "field",
+  "scope": "base-v1",
+  "language": "zig",
+  "architecture": "nanoui-metal",
+  "linkSources": true,
+  "files": {
+    "contracts": "src/rpc.zig",
+    "store": "src/store.zig",
+    "sign": "src/sign.zig",
+    "node": "src/node.zig",
+    "base": "src/base.zig",
+    "mcp": "src/mcp.zig",
+    "work": "src/work.zig",
+    "probe": "src/probe.zig",
+    "view": "src/view.zig",
+    "integration": "src/main.zig"
+  },
+  "settings": {
+    "title": "Field",
+    "accent": "d1fb8b",
+    "hosted": [
+      { "name": "Coinbase", "url": "https://www.coinbase.com/" },
+      { "name": "Farcaster", "url": "https://farcaster.xyz/" },
+      { "name": "Zora", "url": "https://zora.co/" }
+    ]
+  }
+}

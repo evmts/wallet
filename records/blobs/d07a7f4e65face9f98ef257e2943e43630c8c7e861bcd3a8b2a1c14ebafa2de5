@@ -1,0 +1,3 @@
+# Integration
+
+Wire the UI, local database, node and stdio MCP into a Zig 0.17.1 executable. Include an offline Metal preview and test navigation with a temporary in-memory wallet.

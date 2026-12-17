@@ -1,0 +1,10 @@
+const std = @import("std");
+const api = @import("mcp.zig");
+test "mcp contract" {
+    const db = try @import("store.zig").DB.open(":memory:");
+    defer db.close();
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const out = (try api.process(db, arena.allocator(), "{")).?;
+    try std.testing.expect(std.mem.indexOf(u8, out, "-32700") != null);
+}

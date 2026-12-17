@@ -1,0 +1,5 @@
+{
+  "provider": "interactive",
+  "model": "codex-session",
+  "tools": []
+}

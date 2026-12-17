@@ -1,0 +1,10 @@
+const std = @import("std");
+const api = @import("store.zig");
+test "store contract" {
+    const db = try api.DB.open(":memory:");
+    defer db.close();
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    try db.put("mode", "it's local");
+    try std.testing.expectEqualStrings("it's local", try db.get(arena.allocator(), "mode", ""));
+}

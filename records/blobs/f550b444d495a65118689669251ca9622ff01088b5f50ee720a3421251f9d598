@@ -1,0 +1,6 @@
+const std = @import("std");
+const api = @import("sign.zig");
+test "sign contract" {
+    try std.testing.expectEqual(@as(u128, 1), try api.amount("0.000000000000000001"));
+    try std.testing.expectError(error.InvalidAmount, api.amount("1e18"));
+}

@@ -1,0 +1,6 @@
+const std = @import("std");
+const api = @import("main.zig");
+test "integration contract" {
+    try std.testing.expect(@hasDecl(api, "main"));
+    for (@import("product.zig").web) |app| try std.testing.expect(std.mem.startsWith(u8, app.url, "https://"));
+}

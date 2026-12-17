@@ -4,3 +4,6 @@ zig-pkg/
 .DS_Store
 *.sqlite*
 /field.png
+node_modules/
+dist/
+.vibe/

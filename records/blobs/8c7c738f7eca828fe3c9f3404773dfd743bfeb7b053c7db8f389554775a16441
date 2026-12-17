@@ -1,0 +1,3 @@
+# Mcp
+
+Serve MCP JSON-RPC over stdio. Gate account reads, navigation and local UI creation on a short user lease. Never expose signing or execution.

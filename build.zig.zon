@@ -1,6 +1,6 @@
 .{
     .name = .wallet,
-    .version = "0.1.0",
+    .version = "0.0.0",
     .fingerprint = 0x7c68921fb04abe25,
     .minimum_zig_version = "0.17.1",
     .dependencies = .{

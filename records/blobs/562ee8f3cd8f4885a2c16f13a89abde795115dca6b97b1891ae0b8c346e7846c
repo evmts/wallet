@@ -1,0 +1,3 @@
+# Store
+
+Store profiles, wallet labels, balances, local history, app source, approval records and settings in SQLite. Bind all values.

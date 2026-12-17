@@ -1,0 +1,80 @@
+// One flow for every target. Each action owns exactly one output.
+// Keep dependencies in the plan so Smithers can start a lane as soon as it is ready.
+import { Action, Flow } from "@smthrs/flow"
+import { FileSet, Node } from "@smthrs/plan"
+import { Schema } from "effect"
+
+export const FACTORY_VERSION = "smithers-product-factory/v1"
+
+export interface Step {
+  id: string
+  actionName: string
+  path: string
+  reads: string[]
+  writes: string[]
+  dependsOn: string[]
+}
+
+function declare(step: Step, author: boolean) {
+  const tier = author ? "irreversible" as const : "sealed" as const
+  return Action.make(step.actionName, {
+    implementationVersion: FACTORY_VERSION,
+    tier,
+    payload: {},
+    success: Schema.String,
+    error: Schema.String,
+    effects: { reads: step.reads, writes: step.writes, tier, mode: "expected", onConflict: "serialize" },
+    fileBoundary: {
+      readSet: step.reads.map(path => FileSet.Glob.make({include: [path]})),
+      writeSet: step.writes,
+      boundaryMode: "hard",
+    },
+  })
+}
+
+export function buildFactory(steps: Step[], author: boolean) {
+  const actions = Object.fromEntries(steps.map(step => [step.id, declare(step, author)]))
+  const call = (id: string) => actions[id]!.call({})
+  const testsOnly = !actions.integration
+  const lane = (id: string) => {
+    const prepared = Node.andThen(call(id + "-doc"), call(id + "-test"))
+    return actions[id] ? Node.andThen(prepared, call(id)) : prepared
+  }
+  const features = steps.filter(s => s.id.endsWith("-doc")).map(s => s.id.slice(0, -4))
+    .filter(id => id !== "contracts" && id !== "integration")
+  const outputs = steps.map(s => s.path)
+  // Integration only needs the published ports when no feature source is in its read set.
+  const independent = testsOnly || !steps.find(s => s.id === "integration")!.dependsOn.some(id => features.includes(id))
+  const interfacesOnly = !actions["integration-doc"]
+  const parallel = Node.all({
+    ...Object.fromEntries(features.map(id => [id, lane(id)])),
+    rules: call("rules"),
+    integrationLane: interfacesOnly ? Node.succeed("interfaces") : independent ? lane("integration")
+      : Node.andThen(call("integration-doc"), call("integration-test")),
+  })
+  const tier = author ? "irreversible" as const : "sealed" as const
+  const flow = Flow.make(interfacesOnly ? "Product/Interfaces" : testsOnly ? "Product/PrepareTests" : "Product/Build", {
+    payload: {}, success: Schema.String, error: Schema.String,
+    effects: { reads: outputs, writes: outputs, tier, mode: "expected", onConflict: "serialize" },
+    body: Node.capture({ steps, author }, () =>
+      Node.andThen(lane("contracts"), Node.andThen(parallel, independent ? Node.succeed("assembled") : call("integration")))),
+  })
+  return { steps, actions, flow }
+}
+
+// Build once, then run independent correctness checks against the same executable.
+export function verification(checks: string[], inputs: string[]) {
+  const make = (id: string) => Action.make("Product/CI/" + id, {
+    implementationVersion: FACTORY_VERSION,
+    tier: "sealed", payload: {}, success: Schema.String, error: Schema.String,
+    effects: { reads: inputs, writes: [], tier: "sealed", mode: "expected", onConflict: "serialize" },
+  })
+  const actions = Object.fromEntries(["compile", ...checks].map(id => [id, make(id)]))
+  const flow = Flow.make("Product/CI", {
+    payload: {}, success: Schema.Unknown, error: Schema.String,
+    effects: { reads: inputs, writes: [], tier: "sealed", mode: "expected", onConflict: "serialize" },
+    body: Node.capture({ checks, inputs }, () => Node.andThen(actions.compile!.call({}),
+      Node.all(Object.fromEntries(checks.map(id => [id, actions[id]!.call({})]))))),
+  })
+  return { actions, flow }
+}

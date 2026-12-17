@@ -1,0 +1,6 @@
+const std = @import("std");
+const api = @import("node.zig");
+test "node contract" {
+    try std.testing.expectEqualStrings("http://127.0.0.1:18545", api.local);
+    for ([_][]const u8{ "light", "trusted", "full" }) |mode| try std.testing.expect(std.meta.stringToEnum(api.Mode, mode) != null);
+}
