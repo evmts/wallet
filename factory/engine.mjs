@@ -14,7 +14,7 @@ import { randomUUID } from "node:crypto"
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import { buildFactory, FACTORY_VERSION } from "../dist/Factory.js"
-import * as Evidence from "../dist/agent/GenerationEvidence.js"
+import * as Evidence from "@smthrs/agent/GenerationEvidence"
 import {
   buildCacheMeta,
   computeStepKey,
@@ -28,7 +28,7 @@ import {
   verifySeedEntry,
 } from "./cache.mjs"
 import { buildStepPrompt, makeSteps, identityOf, produce } from "./prompts.mjs"
-import { assertDisjoint } from "../dist/agent/AgentFiles.js"
+import { assertDisjoint } from "@smthrs/agent/AgentFiles"
 
 export function planFor(product, author = false, testsOnly = false) {
   const all = makeSteps(product)
