@@ -25,17 +25,21 @@ test("reject malformed colors, code injection and insecure hosted apps", () => {
   for (const patch of [{accent:"fff"},{title:'a";'},{hosted:[{name:"x",url:"http://example.com/"}]}])
     assert.throws(()=>render({...spec.settings,...patch}))
 })
-test("track the macOS premium separately from actual charges", () => {
-  const mac = estimate("darwin",3600000)
-  const linux = estimate("linux",3600000)
-  assert.equal(mac.hourlyMicroUsd,8_000_000)
-  assert.equal(mac.listMicroUsd,8_000_000)
+test("self-hosted Mac receipts track elapsed time without assigning a price", () => {
+  for (const elapsedMs of [0, 900_000, 3_600_000]) {
+    assert.deepEqual(estimate("darwin",elapsedMs), {
+      platform: "darwin", elapsedMs, billedMicroUsd: 0
+    })
+  }
+  assert.throws(()=>estimate("darwin",-1))
+})
+test("only Linux receives a prorated CI estimate", () => {
+  const linux = estimate("linux",3_600_000)
+  assert.equal(linux.hourlyMicroUsd,300_000)
   assert.equal(linux.listMicroUsd,300_000)
-  const quarterHour = estimate("darwin",900_000)
-  assert.equal(quarterHour.listMicroUsd,2_000_000)
-  assert.equal(quarterHour.billedMicroUsd,0)
-  assert.equal(mac.billedMicroUsd+linux.billedMicroUsd,0)
+  assert.equal(linux.billedMicroUsd,0)
   assert.equal(estimate("linux",1).listMicroUsd,1)
-  assert.equal(estimate("darwin",0).listMicroUsd,0)
+  assert.equal(estimate("linux",0).listMicroUsd,0)
   assert.throws(()=>estimate("linux",-1))
+  assert.throws(()=>estimate("unknown",1))
 })
