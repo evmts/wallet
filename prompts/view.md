@@ -9,3 +9,4 @@ Ensure portfolio starts with no agents, external page, or pending transaction.
 ## Implementation
 
 Implement src/view.zig in Zig 0.17.1 for Apple Silicon. Follow the interface and contract tests. Preserve the local trust boundaries.
+Keep the forest and paper palette. Use high-contrast muted labels on both paper and cards, and legible persistent account and network indicators in the sidebar.

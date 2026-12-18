@@ -14,7 +14,7 @@ const work = @import("work.zig");
 const mcp = @import("mcp.zig");
 const Page = mcp.Page;
 const ink = ui.Color.hex(0x142d27);
-const muted = ui.Color.hex(0x62746c);
+const muted = ui.Color.hex(0x495f55);
 const pine = ui.Color.hex(0x103b32);
 const lime = ui.Color.hex(product.accent);
 const paper = ui.Color.hex(0xf6f7f2);
@@ -209,14 +209,14 @@ pub const State = struct {
                 if (i == 4 or i == 6) ui.div(c).h(13).end();
                 const nav = row(c).h(41).px(12).rounded(10).bg(if (selected) lime else white.alpha(0)).hover(if (selected) lime else white.alpha(0.10)).control();
                 defer nav.end();
-                const fg = if (selected) ink else ui.Color.hex(0xc7dbd2);
+                const fg = if (selected) ink else ui.Color.hex(0xd4e8df);
                 icon(c, symbol, fg);
                 label(c, name, 15, fg);
-                if (p == .agents and s.agents) label(c, "ON", 10, fg);
+                if (p == .agents and s.agents) label(c, "ON", 12, fg);
                 if (nav.clicked()) s.go(p);
             }
             ui.spacer(c);
-            label(c, "ETHEREUM  /  ZEVM", 10, .hex(0x94b6a9));
+            label(c, "ETHEREUM  /  ZEVM", 12, .hex(0xb8d4c7));
             label(c, s.status, 13, white);
         }
         const body = ui.div(c).column().grow().hFull().px(34).pt(27).pb(20).gap(18);
