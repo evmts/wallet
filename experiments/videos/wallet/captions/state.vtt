@@ -1,0 +1,49 @@
+WEBVTT
+
+1
+00:00:00.000 --> 00:00:03.708
+Field is an experimental Ethereum wallet for Mac.
+
+2
+00:00:03.708 --> 00:00:09.000
+Its public history begins on 16 December 2026, so it is nine days old.
+
+3
+00:00:09.000 --> 00:00:12.917
+All eight commits landed within two days.
+
+4
+00:00:12.917 --> 00:00:21.000
+Version 0.0.1 moved the wallet from Base to Ethereum mainnet, 41 minutes after 0.0.0.
+
+5
+00:00:21.000 --> 00:00:27.417
+Per its README, you can watch addresses, look up blocks and compare quotes.
+
+6
+00:00:27.417 --> 00:00:34.000
+Sending ETH is experimental, and there is no way to back up or recover a key.
+
+7
+00:00:34.000 --> 00:00:38.083
+How many people use it? No figure is available.
+
+8
+00:00:38.083 --> 00:00:45.000
+We found no published count, and could not read GitHub's download or star data.
+
+9
+00:00:45.000 --> 00:00:50.917
+Frame's code goes back to 2018 and Rabby Desktop's to 2022.
+
+10
+00:00:50.917 --> 00:00:59.000
+This shows age and activity, not users. Field is just the thin line at the right.
+
+11
+00:00:59.000 --> 00:01:05.042
+The project's own advice is to use watch-only addresses and no real keys.
+
+12
+00:01:05.042 --> 00:01:10.000
+Today it is something to study, not somewhere to keep money.

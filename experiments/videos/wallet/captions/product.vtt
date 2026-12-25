@@ -1,0 +1,57 @@
+WEBVTT
+
+1
+00:00:00.000 --> 00:00:04.792
+Field lets an AI agent read your wallet and add to its screen.
+
+2
+00:00:04.792 --> 00:00:09.000
+It never hands over a key. Here is the whole exchange.
+
+3
+00:00:09.000 --> 00:00:13.042
+First, add Field to your agent's MCP settings.
+
+4
+00:00:13.042 --> 00:00:20.000
+The agent launches Field with the argument mcp. Nothing listens on the network.
+
+5
+00:00:20.000 --> 00:00:25.250
+Ask for a balance panel straight away and Field says no.
+
+6
+00:00:25.250 --> 00:00:30.000
+Agent access is off until you enable it in the app.
+
+7
+00:00:30.000 --> 00:00:34.500
+Once access is on, the same request is saved.
+
+8
+00:00:34.500 --> 00:00:42.000
+The new panel is stored locally, and the app is told to open the portfolio.
+
+9
+00:00:42.000 --> 00:00:47.167
+Now ask it to sign something. Field has no tool by that name.
+
+10
+00:00:47.167 --> 00:00:53.000
+Six tools exist: they read, navigate and save. None can sign or send.
+
+11
+00:00:53.000 --> 00:00:59.125
+Permission is a short lease that the running app keeps renewing.
+
+12
+00:00:59.125 --> 00:01:06.000
+If Field crashes, access still ends by itself within about four seconds.
+
+13
+00:01:06.000 --> 00:01:11.917
+To check your own setup, look for these four replies and results.
+
+14
+00:01:11.917 --> 00:01:18.000
+Remember that an enabled agent can read all the accounts you added.
