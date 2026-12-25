@@ -1,0 +1,311 @@
+{
+ "initialize": {
+  "request": {
+   "jsonrpc": "2.0",
+   "id": 1,
+   "method": "initialize",
+   "params": {
+    "protocolVersion": "2025-11-25",
+    "capabilities": {},
+    "clientInfo": {
+     "name": "demo",
+     "version": "0"
+    }
+   }
+  },
+  "response": {
+   "jsonrpc": "2.0",
+   "id": 1,
+   "result": {
+    "protocolVersion": "2025-11-25",
+    "capabilities": {
+     "tools": {
+      "listChanged": false
+     }
+    },
+    "serverInfo": {
+     "name": "field",
+     "version": "0.0.1"
+    }
+   }
+  }
+ },
+ "locked": {
+  "request": {
+   "jsonrpc": "2.0",
+   "id": 2,
+   "method": "tools/call",
+   "params": {
+    "name": "create_panel",
+    "arguments": {
+     "title": "My ETH",
+     "metric": "eth"
+    }
+   }
+  },
+  "response": {
+   "jsonrpc": "2.0",
+   "id": 2,
+   "result": {
+    "content": [
+     {
+      "type": "text",
+      "text": "EnableAgentsInField"
+     }
+    ],
+    "isError": true
+   }
+  }
+ },
+ "tools": {
+  "request": {
+   "jsonrpc": "2.0",
+   "id": 3,
+   "method": "tools/list"
+  },
+  "response": {
+   "jsonrpc": "2.0",
+   "id": 3,
+   "result": {
+    "tools": [
+     {
+      "name": "wallet_snapshot",
+      "description": "Read local accounts, balances, recent events and cached protocol views.",
+      "inputSchema": {
+       "type": "object",
+       "properties": {},
+       "required": [],
+       "additionalProperties": false
+      }
+     },
+     {
+      "name": "navigate",
+      "description": "Show a native wallet screen.",
+      "inputSchema": {
+       "type": "object",
+       "properties": {
+        "page": {
+         "type": "string",
+         "enum": [
+          "portfolio",
+          "accounts",
+          "activity",
+          "explorer",
+          "apps",
+          "studio",
+          "agents",
+          "network"
+         ]
+        }
+       },
+       "required": [
+        "page"
+       ],
+       "additionalProperties": false
+      }
+     },
+     {
+      "name": "create_panel",
+      "description": "Pin a live native metric to the portfolio.",
+      "inputSchema": {
+       "type": "object",
+       "properties": {
+        "title": {
+         "type": "string"
+        },
+        "metric": {
+         "type": "string",
+         "enum": [
+          "eth",
+          "usdc",
+          "block",
+          "activity",
+          "quote",
+          "compound"
+         ]
+        }
+       },
+       "required": [
+        "title",
+        "metric"
+       ],
+       "additionalProperties": false
+      }
+     },
+     {
+      "name": "create_webapp",
+      "description": "Save HTML/CSS/JS in Studio for manual inspection and launch. No automatic execution.",
+      "inputSchema": {
+       "type": "object",
+       "properties": {
+        "name": {
+         "type": "string"
+        },
+        "html": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "name",
+        "html"
+       ],
+       "additionalProperties": false
+      }
+     },
+     {
+      "name": "lookup",
+      "description": "Get a locally cached Ethereum explorer query by address, hash or block number.",
+      "inputSchema": {
+       "type": "object",
+       "properties": {
+        "query": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "query"
+       ],
+       "additionalProperties": false
+      }
+     },
+     {
+      "name": "show_query",
+      "description": "Show a saved Ethereum explorer result in the app.",
+      "inputSchema": {
+       "type": "object",
+       "properties": {
+        "query": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "query"
+       ],
+       "additionalProperties": false
+      }
+     }
+    ]
+   }
+  }
+ },
+ "panel": {
+  "request": {
+   "jsonrpc": "2.0",
+   "id": 4,
+   "method": "tools/call",
+   "params": {
+    "name": "create_panel",
+    "arguments": {
+     "title": "My ETH",
+     "metric": "eth"
+    }
+   }
+  },
+  "response": {
+   "jsonrpc": "2.0",
+   "id": 4,
+   "result": {
+    "content": [
+     {
+      "type": "text",
+      "text": "Saved"
+     }
+    ],
+    "isError": false
+   }
+  }
+ },
+ "sign": {
+  "request": {
+   "jsonrpc": "2.0",
+   "id": 5,
+   "method": "tools/call",
+   "params": {
+    "name": "sign",
+    "arguments": {}
+   }
+  },
+  "response": {
+   "jsonrpc": "2.0",
+   "id": 5,
+   "result": {
+    "content": [
+     {
+      "type": "text",
+      "text": "UnknownTool"
+     }
+    ],
+    "isError": true
+   }
+  }
+ },
+ "snapshot": {
+  "request": {
+   "jsonrpc": "2.0",
+   "id": 6,
+   "method": "tools/call",
+   "params": {
+    "name": "wallet_snapshot",
+    "arguments": {}
+   }
+  },
+  "response": {
+   "jsonrpc": "2.0",
+   "id": 6,
+   "result": {
+    "content": [
+     {
+      "type": "text",
+      "text": "{\"chainId\":1,\"source\":\"local Ethereum cache\",\"selectedMode\":\"light\",\"accounts\":[[\"0x1111111111111111111111111111111111111111\",\"Fixture\",\"Watch only\",\"\",\"\",\"\"]],\"accountFields\":[\"address\",\"label\",\"kind\",\"eth\",\"usdc\",\"block\"],\"events\":[],\"eventFields\":[\"owner\",\"tx\",\"block\",\"kind\",\"detail\",\"userOpHash\"],\"quote\":\"\",\"uniswapV2\":\"\",\"compound\":[]}"
+     }
+    ],
+    "isError": false
+   }
+  }
+ },
+ "cards": [
+  [
+   "My ETH",
+   "eth"
+  ]
+ ],
+ "navigate": "portfolio",
+ "revoked": {
+  "request": {
+   "jsonrpc": "2.0",
+   "id": 7,
+   "method": "tools/call",
+   "params": {
+    "name": "wallet_snapshot",
+    "arguments": {}
+   }
+  },
+  "response": {
+   "jsonrpc": "2.0",
+   "id": 7,
+   "result": {
+    "content": [
+     {
+      "type": "text",
+      "text": "EnableAgentsInField"
+     }
+    ],
+    "isError": true
+   }
+  }
+ },
+ "lease_seconds": [
+  3.99,
+  3.91,
+  3.82,
+  3.73,
+  3.65,
+  3.57,
+  3.49,
+  3.41,
+  3.32,
+  3.25,
+  3.15,
+  3.07
+ ]
+}

@@ -1,0 +1,57 @@
+WEBVTT
+
+1
+00:00:00.000 --> 00:00:04.667
+One click on Sync updates your balances and recent activity.
+
+2
+00:00:04.667 --> 00:00:10.000
+We ran Field's real sync code against a local test node to trace it.
+
+3
+00:00:10.000 --> 00:00:16.208
+The click hands the work to a background thread, so the window stays responsive.
+
+4
+00:00:16.208 --> 00:00:22.000
+The first question to the node is always whether it is on Ethereum mainnet.
+
+5
+00:00:22.000 --> 00:00:27.125
+In full or trusted mode, a first sync makes seven calls.
+
+6
+00:00:27.125 --> 00:00:35.000
+Two read balances at a fixed block, and three search the last 100 blocks for activity.
+
+7
+00:00:35.000 --> 00:00:41.417
+Catching up takes several clicks. Each one reads up to 100 blocks.
+
+8
+00:00:41.417 --> 00:00:49.000
+Later clicks start 16 blocks back, so each full click moves 84 blocks forward.
+
+9
+00:00:49.000 --> 00:00:55.417
+The newest blocks can still be rewritten, which may move a payment.
+
+10
+00:00:55.417 --> 00:01:03.000
+Field deletes the range and saves it afresh, so the moved payment appears once.
+
+11
+00:01:03.000 --> 00:01:07.667
+By the fourth click there are no blocks left to fetch.
+
+12
+00:01:07.667 --> 00:01:14.000
+The balance and block number are saved locally for the window to display.
+
+13
+00:01:14.000 --> 00:01:20.292
+Check the network, overlap the reads, and write everything together.
+
+14
+00:01:20.292 --> 00:01:25.000
+Those three choices keep the local copy consistent.
