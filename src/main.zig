@@ -30,6 +30,7 @@ pub fn main(init: std.process.Init) !void {
         defer n.stop();
         for (0..20) |_| {
             try std.Io.sleep(init.io, .fromSeconds(1), .awake);
+            if (!n.alive()) return error.NodeExited;
             const status = node.status(a, n.mode) catch continue;
             std.debug.print("{s}\n", .{status});
             if (rpc.eq(status, "Light · synced") and args.len == 3 and rpc.eq(args[2], "balances"))
@@ -117,4 +118,21 @@ test "native Metal navigation, local watch list, Studio and agent toggle" {
     try t.clickText("Disable agents");
     t.settle(0.15);
     try std.testing.expect(!state.agents);
+}
+test "local modes refuse work without their own node" {
+    const db = try store.DB.open(":memory:");
+    defer db.close();
+    try db.exec("INSERT INTO wallets(address) VALUES(?)", &.{"0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2"});
+    var client = node.Node{ .io = std.testing.io, .bin = "/bin/sh", .dir = "/", .beacon = "", .execution = "", .checkpoint = null };
+    var state = State{ .alloc = std.testing.allocator, .db = db, .client = &client, .mode = .full, .status = "Full · #1000", .job = .{ .path = ":memory:", .url = execution_url } };
+    defer state.deinit();
+    var t: nano.ui.Tester = undefined;
+    try t.init(std.testing.allocator, .init(&state, State.view), .{ .width = 1010, .height = 730, .scale = 1, .theme = view.theme });
+    defer t.deinit();
+    t.settle(0.2);
+    try t.clickText("Sync");
+    t.settle(0.15);
+    try std.testing.expect(state.job.thread == null);
+    try std.testing.expectEqualStrings("NodeOffline", state.msg);
+    try std.testing.expectEqualStrings("Node offline", state.status);
 }
