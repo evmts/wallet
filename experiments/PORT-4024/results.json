@@ -1,0 +1,648 @@
+{
+ "blocks": 50400,
+ "checks": [
+  {
+   "name": "user: changed blocks equal a scan of every block",
+   "ok": true,
+   "detail": "29 blocks"
+  },
+  {
+   "name": "user: complete, every ETH event accounted for exactly",
+   "ok": true,
+   "detail": "30 events, 30 rows"
+  },
+  {
+   "name": "user: amounts and fees match receipts",
+   "ok": true,
+   "detail": "13 fees"
+  },
+  {
+   "name": "busy: changed blocks equal a scan of every block",
+   "ok": true,
+   "detail": "499 blocks"
+  },
+  {
+   "name": "busy: complete, every ETH event accounted for exactly",
+   "ok": true,
+   "detail": "500 events, 500 rows"
+  },
+  {
+   "name": "busy: amounts and fees match receipts",
+   "ok": true,
+   "detail": "167 fees"
+  },
+  {
+   "name": "quiet: changed blocks equal a scan of every block",
+   "ok": true,
+   "detail": "0 blocks"
+  },
+  {
+   "name": "quiet: complete, every ETH event accounted for exactly",
+   "ok": true,
+   "detail": "0 events, 0 rows"
+  },
+  {
+   "name": "quiet: amounts and fees match receipts",
+   "ok": true,
+   "detail": "0 fees"
+  },
+  {
+   "name": "nonce-zero address without a known key is not called complete",
+   "ok": true
+  },
+  {
+   "name": "vault: never called complete, every miss lies in a reported interval",
+   "ok": true,
+   "detail": "2 of 2 changes missed"
+  },
+  {
+   "name": "delegated: the delegation itself is shown",
+   "ok": true
+  },
+  {
+   "name": "delegated: never called complete, every miss lies in a reported interval",
+   "ok": true,
+   "detail": "2 of 3 changes missed"
+  },
+  {
+   "name": "arity 4 and batching give the same ledger",
+   "ok": true
+  },
+  {
+   "name": "arity 8 and batching give the same ledger",
+   "ok": true
+  },
+  {
+   "name": "ledger rows reach Field's activity table and MCP snapshot",
+   "ok": true
+  },
+  {
+   "name": "original misses incoming ETH (the gap is real)",
+   "ok": true
+  },
+  {
+   "name": "tamper_balance: ledger refuses",
+   "ok": true,
+   "detail": "REFUSED account proof rejected for 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
+  },
+  {
+   "name": "tamper_node: ledger refuses",
+   "ok": true,
+   "detail": "REFUSED account proof rejected for 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
+  },
+  {
+   "name": "forged_hash: ledger refuses",
+   "ok": true,
+   "detail": "REFUSED block hash proof rejected at 50400"
+  },
+  {
+   "name": "forged_header: ledger refuses",
+   "ok": true,
+   "detail": "REFUSED header 42209 does not match its proven hash"
+  },
+  {
+   "name": "stale: ledger refuses",
+   "ok": true,
+   "detail": "REFUSED account proof rejected for 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
+  },
+  {
+   "name": "omit_tx: ledger refuses",
+   "ok": true,
+   "detail": "REFUSED transactions of block 1458 do not match its header"
+  },
+  {
+   "name": "forged_receipt: ledger refuses",
+   "ok": true,
+   "detail": "REFUSED receipts of block 1458 do not match its header"
+  },
+  {
+   "name": "pruned: ledger refuses",
+   "ok": true,
+   "detail": "REFUSED eth_getProof failed: historical state is not available"
+  },
+  {
+   "name": "wrong trusted hash: ledger refuses",
+   "ok": true,
+   "detail": "REFUSED head does not match the trusted hash"
+  },
+  {
+   "name": "stale: the same search without proofs is fooled",
+   "ok": true,
+   "detail": "block 5496 hidden"
+  },
+  {
+   "name": "omit_logs: original accepts silently",
+   "ok": true,
+   "detail": "8 missing, no error"
+  },
+  {
+   "name": "flaky: ledger retries and completes",
+   "ok": true
+  }
+ ],
+ "timing": [
+  {
+   "design": "original, 1 day",
+   "account": "user",
+   "delayMs": 0,
+   "runs": 3,
+   "medianMs": 531,
+   "minMs": 523,
+   "maxMs": 546,
+   "presses": 86,
+   "requests": 516,
+   "calls": 516,
+   "kB": 28
+  },
+  {
+   "design": "wider log pages, 1 day",
+   "account": "user",
+   "delayMs": 0,
+   "runs": 3,
+   "medianMs": 176,
+   "minMs": 169,
+   "maxMs": 191,
+   "presses": 1,
+   "requests": 6,
+   "calls": 6,
+   "kB": 2
+  },
+  {
+   "design": "ledger without proofs, 1 day",
+   "account": "user",
+   "delayMs": 0,
+   "runs": 3,
+   "medianMs": 66,
+   "minMs": 64,
+   "maxMs": 71,
+   "presses": 1,
+   "requests": 294,
+   "calls": 294,
+   "kB": 45,
+   "rounds": 15
+  },
+  {
+   "design": "ledger, 1 day",
+   "account": "user",
+   "delayMs": 0,
+   "runs": 3,
+   "medianMs": 85,
+   "minMs": 82,
+   "maxMs": 85,
+   "presses": 1,
+   "requests": 216,
+   "calls": 216,
+   "kB": 941,
+   "rounds": 16
+  },
+  {
+   "design": "ledger 8-way, 1 day",
+   "account": "user",
+   "delayMs": 0,
+   "runs": 3,
+   "medianMs": 114,
+   "minMs": 110,
+   "maxMs": 117,
+   "presses": 1,
+   "requests": 392,
+   "calls": 392,
+   "kB": 1761,
+   "rounds": 8
+  },
+  {
+   "design": "ledger 8-way batched, 1 day",
+   "account": "user",
+   "delayMs": 0,
+   "runs": 3,
+   "medianMs": 59,
+   "minMs": 53,
+   "maxMs": 59,
+   "presses": 1,
+   "requests": 13,
+   "calls": 392,
+   "kB": 1762,
+   "rounds": 8
+  },
+  {
+   "design": "original, 1 day",
+   "account": "user",
+   "delayMs": 50,
+   "runs": 3,
+   "medianMs": 27076,
+   "minMs": 27063,
+   "maxMs": 27154,
+   "presses": 86,
+   "requests": 516,
+   "calls": 516,
+   "kB": 28
+  },
+  {
+   "design": "wider log pages, 1 day",
+   "account": "user",
+   "delayMs": 50,
+   "runs": 3,
+   "medianMs": 520,
+   "minMs": 516,
+   "maxMs": 532,
+   "presses": 1,
+   "requests": 6,
+   "calls": 6,
+   "kB": 2
+  },
+  {
+   "design": "ledger without proofs, 1 day",
+   "account": "user",
+   "delayMs": 50,
+   "runs": 3,
+   "medianMs": 1389,
+   "minMs": 1385,
+   "maxMs": 1390,
+   "presses": 1,
+   "requests": 294,
+   "calls": 294,
+   "kB": 45,
+   "rounds": 15
+  },
+  {
+   "design": "ledger, 1 day",
+   "account": "user",
+   "delayMs": 50,
+   "runs": 3,
+   "medianMs": 1365,
+   "minMs": 1364,
+   "maxMs": 1366,
+   "presses": 1,
+   "requests": 216,
+   "calls": 216,
+   "kB": 941,
+   "rounds": 16
+  },
+  {
+   "design": "ledger 8-way, 1 day",
+   "account": "user",
+   "delayMs": 50,
+   "runs": 3,
+   "medianMs": 1536,
+   "minMs": 1525,
+   "maxMs": 1544,
+   "presses": 1,
+   "requests": 392,
+   "calls": 392,
+   "kB": 1761,
+   "rounds": 8
+  },
+  {
+   "design": "ledger 8-way batched, 1 day",
+   "account": "user",
+   "delayMs": 50,
+   "runs": 3,
+   "medianMs": 474,
+   "minMs": 472,
+   "maxMs": 483,
+   "presses": 1,
+   "requests": 13,
+   "calls": 392,
+   "kB": 1762,
+   "rounds": 8
+  },
+  {
+   "design": "original, all",
+   "account": "user",
+   "delayMs": 0,
+   "runs": 1,
+   "medianMs": 3949,
+   "minMs": 3949,
+   "maxMs": 3949,
+   "presses": 600,
+   "requests": 3600,
+   "calls": 3600,
+   "kB": 190
+  },
+  {
+   "design": "wider log pages, all",
+   "account": "user",
+   "delayMs": 0,
+   "runs": 3,
+   "medianMs": 1202,
+   "minMs": 1200,
+   "maxMs": 1247,
+   "presses": 6,
+   "requests": 36,
+   "calls": 36,
+   "kB": 7
+  },
+  {
+   "design": "ledger without proofs, all",
+   "account": "user",
+   "delayMs": 0,
+   "runs": 3,
+   "medianMs": 188,
+   "minMs": 182,
+   "maxMs": 190,
+   "presses": 1,
+   "requests": 952,
+   "calls": 952,
+   "kB": 149,
+   "rounds": 15
+  },
+  {
+   "design": "ledger, all",
+   "account": "user",
+   "delayMs": 0,
+   "runs": 3,
+   "medianMs": 216,
+   "minMs": 211,
+   "maxMs": 217,
+   "presses": 1,
+   "requests": 739,
+   "calls": 739,
+   "kB": 3226,
+   "rounds": 16
+  },
+  {
+   "design": "ledger 8-way, all",
+   "account": "user",
+   "delayMs": 0,
+   "runs": 3,
+   "medianMs": 304,
+   "minMs": 289,
+   "maxMs": 341,
+   "presses": 1,
+   "requests": 1271,
+   "calls": 1271,
+   "kB": 5718,
+   "rounds": 8
+  },
+  {
+   "design": "ledger 8-way batched, all",
+   "account": "user",
+   "delayMs": 0,
+   "runs": 3,
+   "medianMs": 153,
+   "minMs": 147,
+   "maxMs": 161,
+   "presses": 1,
+   "requests": 30,
+   "calls": 1271,
+   "kB": 5721,
+   "rounds": 8
+  },
+  {
+   "design": "wider log pages, all",
+   "account": "user",
+   "delayMs": 50,
+   "runs": 3,
+   "medianMs": 3079,
+   "minMs": 3046,
+   "maxMs": 3207,
+   "presses": 6,
+   "requests": 36,
+   "calls": 36,
+   "kB": 7
+  },
+  {
+   "design": "ledger without proofs, all",
+   "account": "user",
+   "delayMs": 50,
+   "runs": 3,
+   "medianMs": 3628,
+   "minMs": 3626,
+   "maxMs": 3635,
+   "presses": 1,
+   "requests": 952,
+   "calls": 952,
+   "kB": 149,
+   "rounds": 15
+  },
+  {
+   "design": "ledger, all",
+   "account": "user",
+   "delayMs": 50,
+   "runs": 3,
+   "medianMs": 2914,
+   "minMs": 2914,
+   "maxMs": 2916,
+   "presses": 1,
+   "requests": 739,
+   "calls": 739,
+   "kB": 3226,
+   "rounds": 16
+  },
+  {
+   "design": "ledger 8-way, all",
+   "account": "user",
+   "delayMs": 50,
+   "runs": 3,
+   "medianMs": 4503,
+   "minMs": 4501,
+   "maxMs": 4509,
+   "presses": 1,
+   "requests": 1271,
+   "calls": 1271,
+   "kB": 5718,
+   "rounds": 8
+  },
+  {
+   "design": "ledger 8-way batched, all",
+   "account": "user",
+   "delayMs": 50,
+   "runs": 3,
+   "medianMs": 578,
+   "minMs": 571,
+   "maxMs": 579,
+   "presses": 1,
+   "requests": 30,
+   "calls": 1271,
+   "kB": 5721,
+   "rounds": 8
+  },
+  {
+   "design": "ledger, all",
+   "account": "busy",
+   "delayMs": 50,
+   "runs": 1,
+   "medianMs": 27054,
+   "minMs": 27054,
+   "maxMs": 27054,
+   "presses": 1,
+   "requests": 7902,
+   "calls": 7902,
+   "kB": 34613,
+   "rounds": 16
+  },
+  {
+   "design": "ledger, all",
+   "account": "quiet",
+   "delayMs": 50,
+   "runs": 1,
+   "medianMs": 167,
+   "minMs": 167,
+   "maxMs": 167,
+   "presses": 1,
+   "requests": 23,
+   "calls": 23,
+   "kB": 99,
+   "rounds": 3
+  }
+ ],
+ "faults": [
+  {
+   "fault": "tamper_balance",
+   "design": "ledger",
+   "outcome": "refused",
+   "detail": "REFUSED account proof rejected for 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
+  },
+  {
+   "fault": "tamper_node",
+   "design": "ledger",
+   "outcome": "refused",
+   "detail": "REFUSED account proof rejected for 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
+  },
+  {
+   "fault": "forged_hash",
+   "design": "ledger",
+   "outcome": "refused",
+   "detail": "REFUSED block hash proof rejected at 50400"
+  },
+  {
+   "fault": "forged_header",
+   "design": "ledger",
+   "outcome": "refused",
+   "detail": "REFUSED header 42209 does not match its proven hash"
+  },
+  {
+   "fault": "stale",
+   "design": "ledger",
+   "outcome": "refused",
+   "detail": "REFUSED account proof rejected for 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
+  },
+  {
+   "fault": "omit_tx",
+   "design": "ledger",
+   "outcome": "refused",
+   "detail": "REFUSED transactions of block 1458 do not match its header"
+  },
+  {
+   "fault": "forged_receipt",
+   "design": "ledger",
+   "outcome": "refused",
+   "detail": "REFUSED receipts of block 1458 do not match its header"
+  },
+  {
+   "fault": "pruned",
+   "design": "ledger",
+   "outcome": "refused",
+   "detail": "REFUSED eth_getProof failed: historical state is not available"
+  },
+  {
+   "fault": "omit_logs",
+   "design": "original",
+   "outcome": "accepted",
+   "detail": "8 token transfers silently missing"
+  },
+  {
+   "fault": "flaky (1 in 7 requests fails)",
+   "design": "ledger",
+   "outcome": "complete",
+   "detail": "123 retries"
+  },
+  {
+   "fault": "flaky (1 in 7 requests fails)",
+   "design": "original",
+   "outcome": "complete after extra presses",
+   "detail": "1200 presses, 600 failed"
+  }
+ ],
+ "coverage": {
+  "original": {
+   "clicks": 600,
+   "eth_in": "0/7",
+   "eth_out": "0/5",
+   "internal_in": "0/10",
+   "reverted_out": "0/4",
+   "usdc_in": "4/4",
+   "usdc_out": "4/4"
+  },
+  "wider": {
+   "clicks": 6,
+   "eth_in": "0/7",
+   "eth_out": "0/5",
+   "internal_in": "0/10",
+   "reverted_out": "0/4",
+   "usdc_in": "4/4",
+   "usdc_out": "4/4"
+  },
+  "ledgerPlusLogs": {
+   "clicks": 1,
+   "eth_in": "7/7",
+   "eth_out": "5/5",
+   "internal_in": "10/10",
+   "reverted_out": "4/4",
+   "usdc_in": "4/4",
+   "usdc_out": "4/4"
+  },
+  "ledgerOnly": {
+   "clicks": 1,
+   "eth_in": "7/7",
+   "eth_out": "5/5",
+   "internal_in": "10/10",
+   "reverted_out": "4/4",
+   "usdc_in": "0/4",
+   "usdc_out": "4/4"
+  }
+ },
+ "lightMode": [
+  "Saved ZEVM balances at block 50400   ·   Full or trusted mode indexes logs",
+  "HistoryNeedsFullOrTrustedMode"
+ ],
+ "sample": [
+  [
+   "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+   "0xe963b342744f9e9176a0d6efc393015ab43834bf9e8c2fb50cc27ee63b358b1f",
+   "50400",
+   "ETH received",
+   "0.0068 ETH",
+   ""
+  ],
+  [
+   "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+   "0xdee11a43458c58e3f03adc6023dcc5c36fa9226d0585dcba92a3f76c8625dd7b",
+   "49366",
+   "Transaction reverted",
+   "0.0075 ETH",
+   ""
+  ],
+  [
+   "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+   "48917",
+   "48917",
+   "ETH received inside a contract call or from the protocol",
+   "0.008 ETH",
+   ""
+  ],
+  [
+   "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+   "0x0a7f15d95ad60993135460b61f4e1db6b43c29e854b73d8599779a1c05fc186e",
+   "46588",
+   "USDC transfer",
+   "3.05\nFrom   0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266\nTo        0x00000000000000000000000000000000f0000004",
+   ""
+  ],
+  [
+   "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+   "0x0a7f15d95ad60993135460b61f4e1db6b43c29e854b73d8599779a1c05fc186e",
+   "46588",
+   "Contract call",
+   "0 ETH",
+   ""
+  ],
+  [
+   "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+   "46162",
+   "46162",
+   "ETH received inside a contract call or from the protocol",
+   "0.0078 ETH",
+   ""
+  ]
+ ]
+}
