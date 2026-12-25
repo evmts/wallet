@@ -9,3 +9,4 @@ Check the entry point and that all bundled apps use HTTPS.
 ## Implementation
 
 Implement src/main.zig in Zig 0.17.1 for Apple Silicon. Follow the interface and contract tests. Preserve the local trust boundaries.
+Fail the node probe when its own child exits.
