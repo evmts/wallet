@@ -118,6 +118,16 @@ fn saveSnapshot(db: DB, owner: Str, number: Str, eth: Str, usd: Str) !void {
     try db.exec("UPDATE wallets SET balance=?,usdc=?,block=? WHERE address=?", &.{ eth, usd, number, owner });
     try db.exec("COMMIT", &.{});
 }
+// After a snap sync ZEVM has no receipts up to its first synced block, and eth_getLogs returns
+// an empty list there instead of an error. Receipts are continuous from then on, so the oldest
+// block of a window decides. A block's receipts can be megabytes, so check one transaction.
+fn hasReceipts(c: Client, block: Str) !bool {
+    if (!std.mem.startsWith(u8, c.url, "http://127.0.0.1:")) return true;
+    const v = try c.call("eth_getBlockByNumber", .{ block, false });
+    const txs = rpc.list(get(v, "transactions"));
+    if (txs.len == 0) return v != .null;
+    return try c.call("eth_getTransactionReceipt", .{text(txs[0])}) != .null;
+}
 pub fn index(c: Client, db: DB, owner: Str, older: bool) !Str {
     const a = c.a;
     if (!sign.validHex(owner, 20)) return error.InvalidAddress;
@@ -141,12 +151,20 @@ pub fn index(c: Client, db: DB, owner: Str, older: bool) !Str {
     const last = std.fmt.parseInt(u64, try db.get(a, last_key, ""), 10) catch null;
     const head = if (older) 0 else try height(c);
     const range = try window(head, last, first, older);
+    if (!older) {
+        // Nodes prune old state, so read balances at the head and not at the end of the window.
+        // Save them first. They stay correct when the logs cannot be read.
+        const at = try hexNum(a, head);
+        const number = try fmt(a, "{d}", .{head});
+        const eth = try balance(c, owner, at);
+        const usd = try token(c, usdc, owner, at);
+        try db.exec("UPDATE wallets SET balance=?,usdc=?,block=? WHERE address=? AND (block IS NULL OR block<=?)", &.{ eth, usd, number, owner, number });
+    }
     const from = range.from;
     const end = range.end;
     const tag = try hexNum(a, end);
     const start = try hexNum(a, from);
-    const bal = if (older) "" else try balance(c, owner, tag);
-    const usd = if (older) "" else try token(c, usdc, owner, tag);
+    if (!try hasReceipts(c, start)) return error.HistoryNeedsTrustedMode;
     const who = try fmt(a, "0x{s}", .{try word(a, owner)});
     const tr = try topic(a, transfer);
     const groups = [_][]const Val{
@@ -165,11 +183,7 @@ pub fn index(c: Client, db: DB, owner: Str, older: bool) !Str {
         try db.exec("INSERT OR REPLACE INTO activity VALUES(?,?,?,?,?,?,?)", &.{ owner, tx, field(v, "logIndex"), try fmt(a, "{d}", .{block}), event.kind, event.detail, event.op });
     };
     if (first == null or from < first.?) try db.put(first_key, try fmt(a, "{d}", .{from}));
-    if (!older) {
-        const number = try fmt(a, "{d}", .{end});
-        try db.put(last_key, number);
-        try db.exec("UPDATE wallets SET balance=?,usdc=?,block=? WHERE address=? AND (block IS NULL OR block<=?)", &.{ bal, usd, number, owner, number });
-    }
+    if (!older) try db.put(last_key, try fmt(a, "{d}", .{end}));
     try db.exec("COMMIT", &.{});
     if (older) return fmt(a, "Saved earlier blocks {d}–{d}", .{ from, end });
     return fmt(a, "Indexed Ethereum blocks {d}–{d}   ·   {d} left", .{ from, end, head - end });
@@ -279,4 +293,129 @@ test "light snapshots replace same-height observations and leave the log cursor 
     try std.testing.expectEqualStrings("3", rows[0][0]);
     try std.testing.expectEqualStrings("4", rows[0][1]);
     try std.testing.expectEqualStrings("99", try db.get(a, "last:watch", ""));
+}
+
+/// Loopback JSON-RPC node with synthetic blocks. It follows ZEVM after a snap sync at `pivot`:
+/// state reads below `state` fail, blocks below the pivot have no body, blocks up to the pivot
+/// have no receipts, and eth_getLogs skips blocks without receipts instead of failing.
+/// Balances equal the block they were read at. Every indexed block holds one transfer.
+const TestNode = struct {
+    server: std.Io.net.Server,
+    head: u64,
+    state: u64,
+    pivot: u64,
+    fn listen(head: u64, state: u64, pivot: u64) !TestNode {
+        const address: std.Io.net.IpAddress = .{ .ip4 = .loopback(0) };
+        return .{ .server = try address.listen(std.testing.io, .{}), .head = head, .state = state, .pivot = pivot };
+    }
+    fn client(n: *const TestNode, a: A) !Client {
+        return .{ .a = a, .url = try fmt(a, "http://127.0.0.1:{d}", .{n.server.socket.address.getPort()}) };
+    }
+    fn serve(n: *TestNode) void {
+        while (true) {
+            const stream = n.server.accept(std.testing.io) catch return;
+            defer stream.close(std.testing.io);
+            n.answer(stream) catch return;
+        }
+    }
+    fn answer(n: *TestNode, stream: std.Io.net.Stream) !void {
+        var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+        defer arena.deinit();
+        const a = arena.allocator();
+        var in: [4096]u8 = undefined;
+        var out: [4096]u8 = undefined;
+        var reader = stream.reader(std.testing.io, &in);
+        var writer = stream.writer(std.testing.io, &out);
+        var http = std.http.Server.init(&reader.interface, &writer.interface);
+        var request = try http.receiveHead();
+        const input = try rpc.parse(a, try request.readerExpectNone(&.{}).allocRemaining(a, .limited(4096)));
+        const reply = if (n.result(a, field(input, "method"), rpc.list(get(input, "params")))) |value|
+            try rpc.json(a, .{ .jsonrpc = "2.0", .id = 1, .result = value })
+        else |err|
+            try rpc.json(a, .{ .jsonrpc = "2.0", .id = 1, .@"error" = .{ .code = -32602, .message = @errorName(err) } });
+        try request.respond(reply, .{ .keep_alive = false });
+    }
+    fn result(n: *TestNode, a: A, method: Str, params: []const Val) !Val {
+        if (eq(method, "eth_blockNumber")) return .{ .string = try hexNum(a, n.head) };
+        if (eq(method, "eth_getBalance") or eq(method, "eth_call")) {
+            const block = try qty(u64, text(params[1]));
+            if (block < n.state or block > n.head) return error.StatePruned;
+            const decimals: u256 = if (eq(method, "eth_call")) 1_000_000 else 1_000_000_000_000_000_000;
+            return .{ .string = try fmt(a, "0x{x:0>64}", .{block * decimals}) };
+        }
+        // The hash of the only transaction in a block is the block number.
+        if (eq(method, "eth_getBlockByNumber")) {
+            const block = try qty(u64, text(params[0]));
+            if (block < n.pivot) return .null;
+            return rpc.parse(a, try fmt(a, "{{\"transactions\":[\"0x{x:0>64}\"]}}", .{block}));
+        }
+        if (eq(method, "eth_getTransactionReceipt"))
+            return if (try qty(u64, text(params[0])) <= n.pivot) .null else rpc.parse(a, "{\"status\":\"0x1\"}");
+        if (!eq(method, "eth_getLogs")) return error.UnknownMethod;
+        const topics = rpc.list(get(params[0], "topics"));
+        const incoming = topics.len == 3 and eq(text(topics[0]), try topic(a, transfer));
+        const end = try qty(u64, field(params[0], "toBlock"));
+        var found = std.json.Array.init(a);
+        var block = @max(n.pivot + 1, try qty(u64, field(params[0], "fromBlock")));
+        while (incoming and block <= end) : (block += 1) {
+            const hash = try fmt(a, "0x{x:0>64}", .{block});
+            try found.append(try rpc.parse(a, try rpc.json(a, .{ .address = sign.weth, .topics = [_]Str{ text(topics[0]), hash, text(topics[2]) }, .data = "0x", .blockNumber = try hexNum(a, block), .transactionHash = hash, .logIndex = "0x0" })));
+        }
+        return .{ .array = found };
+    }
+};
+fn expectSaved(db: DB, a: A, expected: struct { balance: Str, first: Str, last: Str, events: Str }) !void {
+    const row = (try db.rows(a, "SELECT balance,usdc,block,(SELECT count(*) FROM activity WHERE owner=address) FROM wallets", &.{}))[0];
+    for (row[0..3]) |value| try std.testing.expectEqualStrings(expected.balance, value);
+    try std.testing.expectEqualStrings(expected.first, try db.get(a, "first:" ++ sign.weth, ""));
+    try std.testing.expectEqualStrings(expected.last, try db.get(a, "last:" ++ sign.weth, ""));
+    try std.testing.expectEqualStrings(expected.events, row[3]);
+}
+
+test "an account idle for longer than the node keeps state catches up" {
+    const db = try DB.open(":memory:");
+    defer db.close();
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    // ZEVM keeps 10,064 blocks of state by default. Its receipts are not pruned.
+    var node = try TestNode.listen(12_000, 12_000 - 10_064, 0);
+    defer node.server.deinit(std.testing.io);
+    var serving = try std.testing.io.concurrent(TestNode.serve, .{&node});
+    defer serving.cancel(std.testing.io);
+    const c = try node.client(a);
+    try db.exec("INSERT INTO wallets(address,balance,usdc,block) VALUES(?,'1000','1000',1000)", &.{sign.weth});
+    try db.put("first:" ++ sign.weth, "901");
+    try db.put("last:" ++ sign.weth, "1000");
+    try std.testing.expectEqualStrings("Indexed Ethereum blocks 985–1084   ·   10916 left", try index(c, db, sign.weth, false));
+    try expectSaved(db, a, .{ .balance = "12000", .first = "901", .last = "1084", .events = "100" });
+    _ = try index(c, db, sign.weth, false);
+    try expectSaved(db, a, .{ .balance = "12000", .first = "901", .last = "1168", .events = "184" });
+}
+
+test "blocks without receipts are never recorded as indexed" {
+    const db = try DB.open(":memory:");
+    defer db.close();
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var node = try TestNode.listen(5_099, 5_000, 5_000);
+    defer node.server.deinit(std.testing.io);
+    var serving = try std.testing.io.concurrent(TestNode.serve, .{&node});
+    defer serving.cancel(std.testing.io);
+    const c = try node.client(a);
+    try db.exec("INSERT INTO wallets(address) VALUES(?)", &.{sign.weth});
+    // A first sync reaches back to the pivot. Balances do not depend on it.
+    try std.testing.expectError(error.HistoryNeedsTrustedMode, index(c, db, sign.weth, false));
+    try expectSaved(db, a, .{ .balance = "5099", .first = "", .last = "", .events = "0" });
+    // One block later the whole window has receipts, but the page before it does not.
+    node.head += 1;
+    _ = try index(c, db, sign.weth, false);
+    try std.testing.expectError(error.HistoryNeedsTrustedMode, index(c, db, sign.weth, true));
+    try expectSaved(db, a, .{ .balance = "5100", .first = "5001", .last = "5100", .events = "100" });
+    // An account last synced elsewhere before the pivot must not skip the gap.
+    try db.put("last:" ++ sign.weth, "4000");
+    node.head += 1;
+    try std.testing.expectError(error.HistoryNeedsTrustedMode, index(c, db, sign.weth, false));
+    try expectSaved(db, a, .{ .balance = "5101", .first = "5001", .last = "4000", .events = "100" });
 }
