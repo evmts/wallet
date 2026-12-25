@@ -127,7 +127,7 @@ bun run test:factory
 bun run ci
 ```
 
-Regeneration replays the reviewed records into a fresh directory and updates managed Zig files. A settings edit renders one module locally. No model or API key is needed. The bundle name, Keychain service and data directory stay fixed. Review any new hosted domains before loading them.
+Regeneration replays the reviewed records into a fresh directory and updates managed Zig files. A settings edit renders one module locally. Regeneration recognizes its own earlier output under `.vibe`, so settings can change again before a commit. It still refuses to overwrite hand edits. No model or API key is needed. The bundle name, Keychain service and data directory stay fixed. Review any new hosted domains before loading them.
 
 For behavior changes edit a [module brief](prompts). Run `mkdir -p .vibe/answers` and `node factory.mjs plan --answers .vibe/answers --packets .vibe/round1`. Each JSON packet requests a test or implementation. Put the raw Zig answer in `.vibe/answers/<stepKey>.txt` and repeat with a fresh packet directory until all inputs are resolved. Use `node factory.mjs record --answers .vibe/answers --out .vibe/candidate`. Inspect the generated files and records before executing any code. Verify in isolation with `node factory.mjs ci --records .vibe/candidate/records --reviewed`. Promote the reviewed records directory, digest and identity file together, regenerate, then run both test commands. See [provenance](NOTICE.md).
 
