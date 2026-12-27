@@ -1,6 +1,8 @@
 # VibeLang Zig pilot for wallet
 
-The [manifest](../vibelang-zig.json) describes 1 regions on [the baseline](https://github.com/evmts/wallet/tree/8972cea8bbd7992c254f60e83bccfef1707609e2). Each declaration expands into the existing Zig at the specified lines. This is an opt-in experiment. The ordinary build still uses the tracked Zig directly.
+The [manifest](../vibelang-zig.json) describes one region on [the baseline](https://github.com/evmts/wallet/tree/8972cea8bbd7992c254f60e83bccfef1707609e2). Each declaration expands into the existing Zig at the specified lines. This is an opt-in experiment. The ordinary build still uses the tracked Zig directly.
+
+The first declaration in [external.vzig](external.vzig) is `external "Aave" "https://app.aave.com/"`. Its layout and field checks come from the form in the manifest.
 
 ## Reproduce
 
