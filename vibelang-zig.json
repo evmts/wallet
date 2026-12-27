@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "forms": {
+    "external": {
+      "fields": {
+        "name": "str",
+        "url": "str"
+      },
+      "key": "name",
+      "emit": "    .{ .name = $name, .url = $url },\n"
+    }
+  },
+  "regions": [
+    {
+      "form": "external",
+      "file": "src/product.zig",
+      "source": "vibelang-zig/external.vzig",
+      "start": 6,
+      "lines": 3
+    }
+  ]
+}

@@ -1,0 +1,3 @@
+external "Aave" "https://app.aave.com/"
+external "ENS" "https://app.ens.domains/"
+external "OpenSea" "https://opensea.io/"
