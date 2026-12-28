@@ -100,7 +100,7 @@ Field reads swaps on Uniswap V2, V3 and Universal Router, 1inch, KyberSwap, Meta
 | Who else is paid? | It lists the other addresses that the request names and what they receive. Anything above 5% of the result is reported as somebody else's. A fee that a route hides inside its own contracts only shows as a lower result |
 | What stays afterwards? | It tries the approval again after the swap. An approval that the swap used up is refused. A signature inside the swap often lasts longer |
 
-A minimum more than 20% below the result counts as almost no minimum. Some tokens keep part of every transfer after the router checks the minimum, and Field says so. A bridge pays you on another chain, which Field cannot check. If the request does not name your address, Field takes the address that is paid to be yours and asks you to check it.
+If the request holds several calls, Field adds up the minimums of swaps for the same asset, and counts a transfer of the result to another address as money that leaves. A minimum more than 20% below the result counts as almost no minimum. Some tokens keep part of every transfer after the router checks the minimum, and Field says so. A bridge pays you on another chain, which Field cannot check. If the request does not name your address, Field takes the address that is paid to be yours and asks you to check it.
 
 **What a rehearsal cannot tell you.** It shows what a token allows the spender to do. It does not show what the app intends. A contract can detect a simulation and behave differently. Contracts and prices change. Field names every step that it did not test.
 

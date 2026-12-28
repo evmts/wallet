@@ -104,6 +104,8 @@ pub const Request = struct {
     trades: []const trade.Terms = &.{},
     /// Calls or fields that Field could not read.
     unread: u32 = 0,
+    /// Approvals that a later call in the same request replaces.
+    replaced: []const Grant = &.{},
 };
 
 pub fn problem(e: anyerror) Str {
@@ -122,6 +124,7 @@ pub fn problem(e: anyerror) Str {
         error.PracticeNeedsNoAddress => "A signature can only be rehearsed with the practice wallet. Remove the address.",
         error.UnreadPart => "Field cannot read part of this request, so it cannot change the amount safely.",
         error.NothingToLimit => "This request has no token approval that a limit could change.",
+        error.NoDecimals => "This token does not say how many decimals it has, so Field cannot turn a limit into an exact amount.",
         error.InvalidAmount => "Enter a limit such as 100 or 25.5, within the token's decimals.",
         error.RpcRejected => "The endpoint refused the simulation. The address may not hold enough ETH for this request, or the endpoint may not support eth_simulateV1. To change the endpoint, set FIELD_EXECUTION.",
         error.RpcUnavailable, error.Transport => "Could not reach the Ethereum endpoint. Nothing was sent. Try again.",
@@ -322,7 +325,15 @@ fn request(a: A, v: V, depth: u8) !Request {
     }
     for (calls.items) |c| try read(a, &out, c);
     const from = get(v, "from");
-    return .{ .from = if (from == .null) "" else try sign.address(a, text(from)), .calls = calls.items, .grants = out.grants.items, .moves = out.moves.items, .trades = out.trades.items, .unread = out.unread };
+    var grants: std.ArrayList(Grant) = .empty;
+    var replaced: std.ArrayList(Grant) = .empty;
+    for (out.grants.items, 1..) |g, i| {
+        const again = for (out.grants.items[i..]) |h| {
+            if ((g.kind == .erc20 or g.kind == .collection) and h.kind == g.kind and !h.adds and eq(h.token, g.token) and eq(h.spender, g.spender)) break true;
+        } else false;
+        try (if (again) &replaced else &grants).append(a, g);
+    }
+    return .{ .from = if (from == .null) "" else try sign.address(a, text(from)), .calls = calls.items, .grants = grants.items, .replaced = replaced.items, .moves = out.moves.items, .trades = out.trades.items, .unread = out.unread };
 }
 
 const Field = struct { Str, Str };

@@ -177,6 +177,11 @@ const Run = struct {
     assumed: Str = "",
     /// The known name that a bought token borrows.
     posed: Str = "",
+    /// The router took less than its own minimum, or a call sends part of the result on.
+    lax: bool = false,
+    keeps: bool = false,
+    /// Approvals from before the request remain.
+    before: bool = false,
     /// A minimum that Field found by raising it until the trade failed.
     proven: ?struct { token: Str, least: u256 } = null,
     /// The router checked the price before the token kept part of the transfer.
@@ -353,6 +358,17 @@ const Run = struct {
         for (r.paid.items) |x| if (eq(x.token, address) and eq(x.to, to)) return;
         try r.paid.append(r.a, .{ .token = address, .to = to });
     }
+    /// A plain transfer to somebody else. Wrapping ETH only changes its form.
+    fn leaves(r: *Run, m: ex.Move) bool {
+        return !r.mine(m.to) and !(m.token.len == 0 and eq(m.to, sign.weth));
+    }
+    fn sent(r: *Run, address: Str) u256 {
+        var sum: u256 = 0;
+        for (r.req.moves) |m| if (r.leaves(m) and eq(m.token, address)) {
+            sum +|= m.amount;
+        };
+        return sum;
+    }
     fn mine(r: *Run, to: Str) bool {
         return to.len == 0 or eq(to, if (r.practice != null and r.req.from.len > 0) r.req.from else r.owner);
     }
@@ -368,6 +384,7 @@ const Run = struct {
             for (t.gains) |g| if (!r.mine(g.to) and g.token != null) try r.pays(g.token.?, g.to);
             for (t.fees) |f| if (!r.mine(f.to)) try r.pays(f.token, f.to);
         }
+        if (r.req.trades.len > 0) for (r.req.moves) |m| if (r.leaves(m)) try r.pays(m.token, m.to);
         if (r.req.trades.len > 0) for (r.req.grants, 0..) |g, i| if ((g.kind == .erc20 or g.kind == .permit2) and !g.off()) try checks.append(a, .{ .grant = i, .token = g.token, .spender = g.spender, .permit2 = g.kind == .permit2 });
         if (!r.lend) for (r.req.trades) |t| if (!t.own) {
             for (t.pays) |p| if (p.token.len > 0 and !r.asks(if (t.permit2) .permit2 else .erc20, p.token, t.router)) try checks.append(a, .{ .grant = null, .token = p.token, .spender = t.router, .permit2 = t.permit2 });
@@ -457,11 +474,13 @@ const Run = struct {
             // its own count, which is the only one that may lower a permission without a test.
             const g = &r.grants.items[i];
             if (left == 0) g.spent = true else g.amount = @min(g.amount, exact);
+            if (left > 0 and !x.permit2 and left < g.amount and !r.endless(g.*)) try r.stays.append(r.a, r.print("{s} reports that {s} of this approval is left after the trade", .{ r.symbol(x.token), r.show(x.token, left) }));
             return;
         }
         if (left == 0 or (x.permit2 and expires < r.time)) return;
         const g = Grant{ .kind = .erc20, .token = x.token, .spender = x.spender, .amount = left };
         const end = if (x.permit2) r.print(" until {s}", .{until(r.a, expires)}) else "";
+        r.before = true;
         try r.stays.append(r.a, if (r.endless(g)) r.print("From before: {s} can still take all your {s}{s}. This request does not change that", .{ r.name(x.spender), r.symbol(x.token), end }) else r.print("From before: {s} can still take up to {s}{s}. This request does not change that", .{ r.name(x.spender), r.show(x.token, left), end }));
     }
     fn events(r: *Run, c: anytype, replies: []const Reply, watch: usize) !void {
@@ -469,6 +488,7 @@ const Run = struct {
         const me = int(r.owner);
         var out: u256 = 0;
         var in: u256 = 0;
+        var items: std.ArrayList(Grant) = .empty;
         for (replies) |x| for (x.logs) |log| {
             const topics = rpc.list(get(log, "topics"));
             const from = try sign.address(a, field(log, "address"));
@@ -512,6 +532,18 @@ const Run = struct {
             const found = g orelse continue;
             // Spending an approval can emit it again with a lower amount.
             if (int(found.spender) == 0) continue;
+            // The call that a later one replaced logs its own event. An item is different: each one keeps its approval.
+            const replaced = for (r.req.replaced) |h| {
+                if (eq(h.token, found.token) and eq(h.spender, found.spender) and (h.kind == found.kind or found.kind == .nft)) break h;
+            } else null;
+            if (replaced) |h| if (found.kind == .nft) {
+                // The first item belongs to the call that is still listed.
+                const second = for (items.items) |y| {
+                    if (eq(y.token, found.token) and eq(y.spender, found.spender)) break true;
+                } else false;
+                try (if (second) &r.grants else &items).append(a, found);
+                if (second) continue;
+            } else if (found.amount == h.amount) continue;
             const listed = for (r.grants.items) |*h| {
                 // Permit2, the token and a whole collection keep separate permissions for the same spender.
                 const one_item = (h.kind == .nft and found.kind == .erc20) or (h.kind == .erc20 and found.kind == .nft);
@@ -550,6 +582,7 @@ const Run = struct {
         } else false;
         try r.earlier.append(r.a, .{ .kind = .erc20, .token = g.token, .spender = g.spender, .amount = before });
         // A trade reads this approval again after it ran and reports what is left.
+        r.before = true;
         if (!from_trade) try r.stays.append(r.a, r.print("From before: {s} can still take {s}{s}. This request does not change that", .{ r.name(g.spender), if (r.endless(g)) "all your " else "up to ", if (r.endless(g)) r.symbol(g.token) else r.show(g.token, g.amount) }));
         return true;
     }
@@ -698,7 +731,8 @@ const Run = struct {
         } else return;
         const data = r.req.calls[n].data;
         if (t.gains[0].least) |least| {
-            if (least == 0) return;
+            // A result that is sent on does not show what the router paid.
+            if (least == 0 or r.sent(gain.token) > 0) return;
             // The request says where the minimum is. Check that it holds for what arrives, not for what was sent.
             const same = try fmt(a, "{x:0>64}", .{least});
             var from: usize = 10;
@@ -709,7 +743,10 @@ const Run = struct {
                 from = spot + 64;
             }
             // A minimum split over several routes is not one number in the request, so there is nothing to test.
-            r.taxed = tried > 0;
+            if (tried == 0) return;
+            // A token's cut explains a small gap. A router that accepts twice the result enforces nothing.
+            r.lax = gain.token.len == 0 or try r.trial(c, n, from - 64, gain.amount *| 2 +| 1, gain.token) != null;
+            r.taxed = !r.lax;
             return;
         }
         const Spot = struct { at: usize, value: u256 };
@@ -1076,6 +1113,11 @@ const Run = struct {
             if (f.millionths > 50_000) elsewhere = true;
             if (f.millionths > 50_000) try r.warnings.append(a, r.print("{s} of the result goes to {s}, not to you.", .{ part, f.to })) else try r.now.append(a, r.print("{s} keeps {s} of the result as a fee", .{ r.name(f.to), part }));
         };
+        if (!ran) for (r.req.moves) |m| if (r.leaves(m)) {
+            elsewhere = true;
+            try r.warnings.append(a, r.print("{s} goes to {s}, not to you.", .{ r.show(m.token, m.amount), m.to }));
+        };
+        var seen: std.ArrayList(Str) = .empty;
         for (r.req.trades) |t| for (t.gains) |g| {
             // A request without a sender can name the reader's own address.
             if (!ran and r.req.from.len == 0 and g.to.len > 0 and r.assumed.len == 0) r.assumed = g.to;
@@ -1086,7 +1128,8 @@ const Run = struct {
                 if (!ran) if (g.least) |n| if (g.token) |x| try r.now.append(a, r.print("{s} gets at least {s}, or it fails", .{ r.name(g.to), r.show(x, n) }));
                 continue;
             }
-            const least = r.floor(g) orelse {
+            r.keeps = true;
+            const one = r.floor(g) orelse {
                 hidden = true;
                 continue;
             };
@@ -1095,11 +1138,21 @@ const Run = struct {
                 continue;
             };
             if (!ran) {
-                if (least == 0) loose = true else bound = true;
-                try r.now.append(a, r.print("You get at least {s}, or it fails", .{r.show(address, least)}));
+                if (one == 0) loose = true else bound = true;
+                try r.now.append(a, if (one == 0) r.print("No minimum. The trade can go through even if you get no {s}", .{if (address.len == 0) "ETH" else r.symbol(address)}) else r.print("You get at least {s}, or it fails", .{r.show(address, one)}));
                 continue;
             }
-            const got = r.gained(address);
+            // Several trades can bring the same asset. The run shows one sum, so compare it with the sum of their limits.
+            const again = for (seen.items) |x| {
+                if (eq(x, address)) break true;
+            } else false;
+            if (again) continue;
+            try seen.append(a, address);
+            var least: u256 = 0;
+            for (r.req.trades) |o| for (o.gains) |h| if (r.mine(h.to)) if (r.goal(h)) |x| if (eq(x, address)) {
+                least +|= r.floor(h) orelse 0;
+            };
+            const got = r.gained(address) +| r.sent(address);
             if (got == 0) {
                 // An asset that another step spends again never shows up as a gain.
                 const passed = again: for (r.req.trades) |o| {
@@ -1112,12 +1165,17 @@ const Run = struct {
             }
             // Allowing a fifth less than the price of this moment is far more than normal movement.
             if (least < got - got / 5) loose = true else bound = true;
+            if (r.lax) {
+                hidden = true;
+                try r.warnings.append(a, r.print("{s} did not enforce its minimum of {s} in this run.", .{ r.name(t.router), r.show(address, least) }));
+                continue;
+            }
             if (r.taxed) {
                 try r.now.append(a, r.print("The app checks for at least {s} before {s} keeps its cut. You can get less", .{ r.show(address, least), r.symbol(address) }));
                 try r.warnings.append(a, r.print("{s} keeps part of what you buy. The minimum in this request does not count that.", .{r.symbol(address)}));
                 continue;
             }
-            try r.now.append(a, if (least == 0) r.print("No minimum. The trade goes through even if you get no {s}", .{r.symbol(address)}) else r.print("You get at least {s}, or it fails. That is {s} less than in this run", .{ r.show(address, least), r.share(got -| least, got) }));
+            try r.now.append(a, if (least == 0) r.print("No minimum. The trade goes through even if you get no {s}", .{if (address.len == 0) "ETH" else r.symbol(address)}) else r.print("You get at least {s}, or it fails. That is {s} less than in this run", .{ r.show(address, least), r.share(got -| least, got) }));
         };
         for (r.req.trades) |t| for (t.pays) |p| {
             const spent = for (r.changes.items) |x| {
@@ -1153,7 +1211,8 @@ const Run = struct {
     }
     /// The enforced minimum, read from the request or found by testing.
     fn floor(r: *Run, g: trade.Gain) ?u256 {
-        return g.least orelse if (r.proven) |x| x.least else null;
+        // The test covers one trade. It says nothing about a second one.
+        return g.least orelse if (r.req.trades.len > 1) null else if (r.proven) |x| x.least else null;
     }
     /// Some routers name a pool and not the token it pays. Then the run says which token arrived.
     fn goal(r: *Run, g: trade.Gain) ?Str {
@@ -1230,7 +1289,10 @@ const Run = struct {
         const unread = r.req.unread > 0 or failed or vague;
         const deal: Verdict = if (r.req.trades.len > 0 and !failed) try r.judge(ran) else .fair;
         const risk: Risk = if (open != null or r.survives != null) .open else if (unread) .unclear else if (deal == .loose or deal == .elsewhere or deal == .unproven or deal == .posing) .bad_trade else if (deal == .unread or deal == .nothing) .unclear else if (live > 0) .limited else .clear;
-        if (live == 0 and (r.req.unread > 0 or failed or r.grants.items.len == 0) and r.survives == null) try r.stays.append(a, if (failed and r.req.unread == 0) "Field could not test what stays, because the request failed" else if (unread) "Field found no token approval, but it could not read all of this request" else "Nothing. No permission stays behind");
+        if (live == 0 and (r.req.unread > 0 or failed or r.grants.items.len == 0) and r.survives == null) try r.stays.append(a, if (failed and r.req.unread == 0) "Field could not test what stays, because the request failed" else if (unread) "Field found no token approval, but it could not read all of this request" else if (r.before) "This request adds no permission" else "Nothing. No permission stays behind");
+        for (r.req.replaced) |g| if (!g.off() and ex.known(g.spender) == null and for (r.grants.items) |x| {
+            if (eq(x.token, g.token) and eq(x.spender, g.spender) and x.off()) break true;
+        } else false) try r.warnings.append(a, r.print("An earlier call lets {s} take your {s}, and a later one ends that. If your wallet sends the calls one by one, it can act in between.", .{ r.name(g.spender), r.symbol(g.token) }));
         if (r.req.unread > 0) try r.warnings.append(a, if (r.req.typed != null) r.print("Field cannot read {s}. A signature you cannot read can hand over assets.", .{if (r.req.type_name.len > 0) r.req.type_name else "this message"}) else "Field cannot read part of this request. It shows only what one run did.");
         const moment = if (open orelse some) |g| brief(g) else false;
         const permission = if (r.survives != null and open == null) r.print("{s} can still take your {s} after this", .{ r.name(r.survives.?.spender), r.symbol(r.survives.?.token) }) else if (moment) r.print("Lets {s} take {s} your {s}, in one block only", .{ r.name((if (open) |x| x else some.?).spender), if (open != null) "all" else "some of", r.symbol((if (open) |x| x else some.?).token) }) else if (open orelse some) |g| switch (risk) {
@@ -1240,16 +1302,16 @@ const Run = struct {
                 else => if (g.kind == .permit2 and !far(g.expires)) r.print("Lets {s} take all your {s} until {s}", .{ r.name(g.spender), r.symbol(g.token), until(a, g.expires) }) else r.print("Lets {s} take all your {s}, now and later", .{ r.name(g.spender), r.symbol(g.token) }),
             },
             else => if (g.kind == .nft) r.print("Lets {s} move one {s}", .{ r.name(g.spender), r.symbol(g.token) }) else if (g.adds) r.print("Raises the {s} limit of {s}", .{ r.symbol(g.token), r.name(g.spender) }) else r.print("Lets {s} take up to {s}", .{ r.name(g.spender), r.show(g.token, g.amount) }),
-        } else if (r.req.typed != null and r.req.unread > 0) "Field cannot read this signature. Do not sign what you cannot read" else if (failed) "This request failed in rehearsal" else if (unread) if (r.req.unread == 0 and r.grants.items.len > 0) r.print("Asks to end access for {s}. Field could not check that it works", .{r.name(r.grants.items[0].spender)}) else "Field cannot fully read this request" else if (r.grants.items.len > 0) r.print("Ends access for {s}", .{r.name(r.grants.items[0].spender)}) else if (r.req.moves.len == 1 and r.req.moves[0].token.len == 0 and eq(r.req.moves[0].to, sign.weth)) r.print("Turns {s} into WETH. Nothing stays behind", .{r.show("", r.req.moves[0].amount)}) else if (r.req.moves.len == 1) r.print("Sends {s}. Nothing stays behind", .{r.show(r.req.moves[0].token, r.req.moves[0].amount)}) else "Moves assets once. Nothing stays behind";
+        } else if (r.req.typed != null and r.req.unread > 0) "Field cannot read this signature. Do not sign what you cannot read" else if (failed) "This request failed in rehearsal" else if (unread) if (r.req.unread == 0 and r.grants.items.len > 0) r.print("Asks to end access for {s}. Field could not check that it works", .{r.name(r.grants.items[0].spender)}) else "Field cannot fully read this request" else if (r.grants.items.len > 0) r.print("Ends access for {s}", .{r.name(r.grants.items[0].spender)}) else if (r.req.moves.len == 1 and r.req.moves[0].token.len == 0 and eq(r.req.moves[0].to, sign.weth)) r.print("Turns {s} into WETH. Nothing stays behind", .{r.show("", r.req.moves[0].amount)}) else if (r.req.moves.len == 1) r.print("Sends {s} to {s}. Nothing stays behind", .{ r.show(r.req.moves[0].token, r.req.moves[0].amount), r.name(r.req.moves[0].to) }) else "Moves assets once. Nothing stays behind";
         const traded = r.req.trades.len > 0 and !failed and r.req.unread == 0 and r.survives == null;
         const late: u64 = if (failed) r.overdue() else 0;
         const headline = if (late > 0) r.print("This request ran out on {s}. Go back to the site and start again", .{until(a, late)}) else if (!traded) permission else if (live > 0 and std.mem.startsWith(u8, permission, "Lets ")) r.print("{s}, and lets {s}", .{ r.exchange(false), permission[5..] }) else if (live > 0 or vague) permission else switch (deal) {
-            .fair => r.print("{s}. Nothing stays behind", .{r.exchange(true)}),
+            .fair => r.print("{s}. Nothing {s}stays behind", .{ r.exchange(true), if (r.before) "new " else "" }),
             .posing => r.print("{s}. This is not the real {s}", .{ r.exchange(true), r.posed }),
             .unread => r.print("{s}. Field could not read the minimum", .{r.exchange(true)}),
             .nothing => r.print("Sends {s}. Nothing comes back on Ethereum", .{r.total(true)}),
             .loose => r.print("{s}, with almost no minimum", .{r.exchange(true)}),
-            .elsewhere => if (r.payout()) r.print("Sends {s} to {d} other address{s}", .{ r.total(true), r.paid.items.len, if (r.paid.items.len == 1) "" else "es" }) else r.print("{s}, but somebody else gets the result", .{r.exchange(false)}),
+            .elsewhere => if (r.payout()) r.print("Sends {s} to {d} other address{s}", .{ r.total(true), r.paid.items.len, if (r.paid.items.len == 1) "" else "es" }) else if (r.keeps and (!ran or r.total(false).len > 0)) r.print("{s}, and somebody else is paid", .{r.exchange(true)}) else r.print("{s}, but somebody else gets the result", .{r.exchange(false)}),
             .unproven => r.print("{s}. Check that {s} is your address", .{ r.exchange(true), r.name(r.assumed) }),
         };
         for (r.req.trades) |t| if (!t.own) try r.party("App", t.router);
@@ -1411,13 +1473,21 @@ fn network(a: A, c: anytype, req: *ex.Request, as: Str, most: Str, edited: *Str)
 /// Decimals decide what a typed limit means, so they come from the token itself.
 pub fn decimalsOf(a: A, c: anytype, address: Str) !u8 {
     const data = try encode(a, "decimals()", &.{});
-    const reply = Reply{ .ok = true, .data = text(try c.call("eth_call", .{ .{ .to = address, .data = data }, "latest" })), .logs = &.{} };
-    const d = uintOf(reply) orelse return error.NothingToLimit;
-    return if (d > 36) error.NothingToLimit else @intCast(d);
+    const said = c.call("eth_call", .{ .{ .to = address, .data = data }, "latest" }) catch |e| return if (e == error.RpcRejected) error.NoDecimals else e;
+    const d = uintOf(.{ .ok = true, .data = text(said), .logs = &.{} }) orelse return error.NoDecimals;
+    return if (d > 36) error.NoDecimals else @intCast(d);
 }
 /// Explain the request without a network.
 pub fn read(a: A, req: ex.Request) !Report {
-    var r = try begin(a, req, req.from, null);
+    var asked = req;
+    // The same bytes approve an amount or one item. Without a run, only a known token tells them apart.
+    var grants: std.ArrayList(Grant) = .empty;
+    for (req.replaced) |g| if (g.kind == .erc20 and ex.known(g.token) == null) try grants.append(a, g);
+    const unsure = grants.items.len > 0;
+    try grants.appendSlice(a, req.grants);
+    asked.grants = grants.items;
+    var r = try begin(a, asked, req.from, null);
+    if (unsure) try r.warnings.append(a, "This request approves the same address more than once. For most tokens only the last approval counts. Rehearse online to be sure.");
     for (req.moves) |m| try r.now.append(a, r.print("You send {s} to {s}", .{ r.show(m.token, m.amount), r.name(m.to) }));
     for (req.trades) |t| for (t.pays) |p| try r.now.append(a, r.print("You send {s}", .{r.spends(p)}));
     if (r.now.items.len == 0) try r.now.append(a, if (req.typed != null) "Nothing happens on Ethereum yet" else "No transfer in the readable part of the request");
@@ -1523,6 +1593,8 @@ fn rehearse(a: A, c: anytype, given: ex.Request, owner: Str, practice: ?sign.Pra
         const setup = for (r.grants.items) |g| {
             if (g.kind == .permit2 or g.kind == .transfer_once) break true;
         } else false;
+        if (lend) for (r.req.trades) |t| if (!t.own and !t.permit2) for (t.pays) |p| if (p.token.len > 0 and !r.asks(.erc20, p.token, t.router))
+            try r.limits.append(a, r.print("The rehearsal assumes that this wallet already lets {s} use {s}. If it does not, the site asks for that first", .{ r.name(t.router), r.symbol(p.token) }));
         if (setup) try r.limits.append(a, "The rehearsal assumes that this wallet already lets Permit2 use the token, because sites ask for that first");
     }
     const source = if (practice == null and lend) r.print("Simulated on Ethereum block {d} as {s}, with practice money that exists only in this run. No key was used and nothing was sent.", .{ r.block, owner }) else if (practice != null) r.print("Simulated on Ethereum block {d} with a practice wallet. No key of yours was used and nothing was sent.", .{r.block}) else r.print("Simulated on Ethereum block {d} with the balances of {s}. Nothing was signed or sent.", .{ r.block, owner });

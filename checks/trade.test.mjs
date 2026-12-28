@@ -45,6 +45,7 @@ const universal = (...steps) => {
   const commands = BigInt("0x" + steps.map(([c]) => c.toString(16).padStart(2, "0")).join("").padEnd(64, "0"))
   return { to: UNIVERSAL, data: "0x3593564c" + [96, 160, 4_000_000_000, steps.length, commands, inputs.length, ...offsets, ...inputs.flat()].map(word).join("") }
 }
+const send = (token, to, amount) => ({ to: token, data: "0xa9059cbb" + word(to) + word(amount) })
 const request = (call, from = me) => JSON.stringify({ ...(from ? { from } : {}), ...call })
 const batch = (...calls) => JSON.stringify({ method: "wallet_sendCalls", params: [{ from: me, chainId: "0x1", calls }] })
 
@@ -114,6 +115,7 @@ function simulate(fault, blocks, slots) {
         case "0x70a08231": land(to, who(0)); out = "0x" + word(get("balance", to + who(0))); break
         case "0xdd62ed3e": out = "0x" + word(fault.hidesAllowance ? 0n : get("allowance", to + who(0) + who(1))); break
         case "0x095ea7b3": set("allowance", to + from + who(0), arg(1)); log(to, [APPROVAL, topic(from), topic(who(0))], arg(1)); out = "0x" + word(1); break
+        case "0xa9059cbb": move(to, from, who(0), arg(1)); out = "0x" + word(1); break
         case "0x23b872dd": pull(to, who(0), from, who(1), arg(2)); out = "0x" + word(1); break
         default: fail()
       } else if (to === PERMIT2) switch (selector) {
@@ -123,9 +125,11 @@ function simulate(fault, blocks, slots) {
         case "0x36c78516": { const k = who(3) + who(0) + from, [n, t] = state.permit[k] ?? [0n, 0n]; if (n < arg(2) || t < BigInt(now)) fail("AllowanceExpired"); state.permit[k] = [n - arg(2), t]; pull(who(3), who(0), PERMIT2, who(1), arg(2)); break }
         default: fail()
       } else if (to === V2 && selector === "0x18cbafe5") {
+        if (arg(0) * 2n < arg(1) && !fault.ignoresMinimum) fail()
         pull(A, from, V2, POOL, arg(0))
         if (!fault.keepsEther) { set("ether", who(3), get("ether", who(3)) + arg(0) * 2n); log(ETHER, [TRANSFER, topic(V2), topic(who(3))], arg(0) * 2n) }
       } else if (to === INCH) {
+        if (arg(2) * 2n < arg(3) && !fault.ignoresMinimum) fail()
         pull(A, from, INCH, POOL, arg(2)); pay(B, who(0), arg(2) * 2n)
       } else if (to === V2) {
         const amount = arg(0), got = amount * 2n
@@ -141,6 +145,8 @@ function simulate(fault, blocks, slots) {
         // The route names the sender twice, the second time in a form that Field cannot recognize.
         const words = data.slice(10).match(/.{64}/g).map((x) => BigInt("0x" + x))
         if (words.at(-1) !== (words.at(-2) ^ 1n)) fail("Call failed")
+        // The minimum is the ninth value of the swap description, after four leading words.
+        if (words[12] > 2000n) fail("Return amount is not enough")
         pull(A, from, KYBER, POOL, 1000n); pay(B, from, 2000n)
       } else if (to === UNIVERSAL) {
         const words = data.slice(10).match(/.{64}/g).map((x) => BigInt("0x" + x))
@@ -347,7 +353,7 @@ test("an offline summary names every trade, every share and who gets the result"
 test("an offline summary uses the decimals of tokens that Field knows", async (t) => {
   const USDC = "a0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
   const { report } = await field(t, ["--offline", JSON.stringify({ to: "0x" + USDC, data: "0xa9059cbb" + word(thief) + word(1_250_000) })])
-  assert.equal(report.headline, "Sends 1.25 USDC. Nothing stays behind")
+  assert.equal(report.headline, "Sends 1.25 USDC to 0x333333…3333. Nothing stays behind")
 })
 
 test("a swap that ran out says so, and not that it was unreadable", async (t) => {
@@ -363,4 +369,73 @@ test("a purchase of a token that borrows a known name is not called fine", async
   assert.equal(code, 5, report.headline)
   assert.equal(report.headline, "Swaps 1,000 AAA for about 2,000 unofficial WBTC. This is not the real WBTC")
   says(report.warnings, /It is not the WBTC contract/)
+})
+
+test("a result that the same request sends on is not the reader's", async (t) => {
+  for (const args of [[], ["--offline"]]) for (const amount of [1000n, 1999n]) {
+    const { report, code } = await field(t, [...args, batch(approve(V2, 1000n), swap(), send(B, thief, amount))])
+    assert.equal(code, 5, `${args} ${report.headline}`)
+    says(report.warnings, new RegExp(`${thief}, not to you`))
+    assert(!JSON.stringify(report).includes("keeps part of what you buy"), "a transfer was mistaken for a token's cut")
+  }
+  // Sending the result to your own address moves nothing away.
+  assert.equal((await field(t, ["--as", me, batch(approve(V2, 1000n), swap(), send(B, me, 1000n))], { holds: 5000n })).code, 0)
+})
+
+test("the last approval in a request is the one that counts", async (t) => {
+  const ended = await field(t, [batch(approve(V2, 5000n), swap(), approve(V2, 0n))])
+  assert.equal(ended.code, 0, ended.report.headline)
+  assert.match(ended.report.headline, /Nothing stays behind$/)
+  assert(!ended.report.stays.some((x) => /can take/.test(x)), ended.report.stays.join())
+  const USDC = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
+  // Offline, the same bytes can approve one item of a collection. Then both calls stay in view.
+  const unsure = await field(t, ["--offline", batch(approve(thief, 5n), approve(thief, 7n))])
+  assert.equal(unsure.report.stays.filter((x) => /can take up to/.test(x)).length, 2)
+  says(unsure.report.warnings, /more than once/)
+  for (const [args, token] of [[[], A], [["--offline"], USDC]]) {
+    const on = (call) => ({ ...call, to: token })
+    const ended = await field(t, [...args, batch(on(approve(V2, 5000n)), on(approve(V2, 0n)))])
+    assert.equal(ended.code, 0, ended.report.headline)
+    assert.match(ended.report.headline, /^Ends access for Uniswap V2 Router/)
+    assert(!ended.report.stays.some((x) => /can take/.test(x)), ended.report.stays.join())
+    const thiefs = await field(t, [...args, batch(on(approve(thief, MAX)), on(approve(thief, 0n)))])
+    assert.match(thiefs.report.headline, /^Ends access for 0x333333…3333/)
+    says(thiefs.report.warnings, /can act in between/)
+    const opened = await field(t, [...args, batch(on(approve(V2, 0n)), on(approve(V2, MAX)))])
+    assert.equal(opened.code, 3)
+    assert(!opened.report.stays.some((x) => /no longer/.test(x)), opened.report.stays.join())
+  }
+})
+
+test("an approval from before is never described as nothing", async (t) => {
+  const { report, code } = await field(t, ["--as", me, request(swap())], { holds: 5000n, before: { [A + me + V2]: MAX } })
+  assert.equal(code, 0)
+  assert.match(report.headline, /Nothing new stays behind$/)
+  assert(!report.stays.some((x) => /^Nothing\. /.test(x)), report.stays.join())
+})
+
+test("a router that pays less ETH than its minimum is not blamed on a token", async (t) => {
+  const { report, code } = await field(t, [request(sell({ least: 1900n }))], { ignoresMinimum: true })
+  assert.equal(code, 4, report.headline)
+  says(report.warnings, /did not enforce its minimum/)
+  const none = await field(t, ["--offline", request(swap({ least: 0n }))])
+  says(none.report.now, /^No minimum\./)
+})
+
+test("two ordinary swaps for one token are judged by the sum of their minimums", async (t) => {
+  const two = await field(t, [batch(approve(V2, 2000n), swap(), swap())])
+  assert.equal(two.code, 0, two.report.headline)
+  says(two.report.now, /^You get at least 3,800 BBB, or it fails\. That is 5\.0% less/)
+  assert.equal((await field(t, [batch(swap({ least: 0n }), swap({ least: 0n }))])).code, 5)
+})
+
+test("what the rehearsal had to assume and what is left are both named", async (t) => {
+  const plain = await field(t, [request(swap())])
+  says(plain.report.limits, /already lets Uniswap V2 Router use AAA/)
+  const { report } = await field(t, [batch(approve(V2, 5000n), swap())])
+  says(report.stays, /^AAA reports that 4,000 AAA of this approval is left/)
+  assert(!report.limits.some((x) => /already lets/.test(x)))
+  const lax = await field(t, [request(swap())], { ignoresMinimum: true })
+  assert.equal(lax.code, 4)
+  assert(!JSON.stringify(lax.report).includes("keeps part"))
 })

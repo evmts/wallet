@@ -4,7 +4,7 @@ Run a request against current Ethereum contracts with a disposable practice wall
 
 `eth_simulateV1` runs every step in one discarded simulation. Nothing is signed with a stored key and nothing is broadcast. The practice key exists in memory for one rehearsal. It has never held funds.
 
-For a swap, give the practice wallet the tokens and approvals that a site asks for first. Compare the result with the minimum that the router enforces, and test that minimum by raising it until the trade fails. Say when the result goes to another address, when almost any price is accepted, when a bought token borrows the name of a known one, when a promised asset does not arrive, and when an approval outlives the trade. Without a network, name every trade and every share that the request itself reveals.
+For a swap, give the practice wallet the tokens and approvals that a site asks for first. Compare the result with the minimum that the router enforces, and test that minimum by raising it until the trade fails. Say when the result goes to another address, when almost any price is accepted, when a bought token borrows the name of a known one, when a promised asset does not arrive, and when an approval outlives the trade. Count a plain transfer in the same request as money that leaves, and add up the minimums of trades for one asset. Without a network, name every trade and every share that the request itself reveals.
 
 ## Tests first
 
