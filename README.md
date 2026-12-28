@@ -137,7 +137,7 @@ For behavior changes edit a [module brief](prompts). Run `mkdir -p .vibe/answers
 
 The [Smithers Cloud workflow](.smithers/workflows/ci.ts) requests Linux checks on main pushes. Run `node checks/run.mjs` in the Smithers Debian image or on a Mac. CI checks replay against the checkout, changes the spec in isolation and runs the Zig suite. macOS also compiles the executable and renders a Metal preview. CI skips live transactions, chain sync and ZEVM packaging.
 
-[The Mac mini runner](checks/mini.sh) polls only trusted main under launchd. Install the script outside the checkout with Zig under `~/.local/share/field-ci/zig-aarch64-macos-0.17.1`. It uses a fresh job directory and a separate home. Main writers can run code on this host. Do not point it at untrusted branches. Logs and `usage.jsonl` stay in the runner directory.
+[The Mac mini runner](checks/mini.sh) polls only trusted main under launchd. Install the script outside the checkout with Zig under `~/.local/share/field-ci/zig-aarch64-macos-0.17.1`. It uses a fresh job directory and a separate home. Main writers can run code on this host. Do not point it at untrusted branches. Logs and `usage.jsonl` stay in the runner directory. Each receipt includes the first failed command and its exit code. A signal or spawn failure has no exit code. Successful runs report `failedCommand: null` and `exitCode: 0`.
 
 The Mac mini runs native checks on our own hardware. Its receipts record elapsed time and $0 billed. Only Linux runs receive a [cost estimate](checks/meter.mjs), prorated at $0.30/hour. Earlier receipts retain their historical estimates. This runner never submits a payment.
 
