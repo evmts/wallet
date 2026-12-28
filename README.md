@@ -17,6 +17,8 @@ Field is an experimental local-first macOS wallet for Ethereum. The application 
 
 Open Field.app. Choose **Accounts → Watch address**, paste a public Ethereum address and click **Sync** once ZEVM reports it is synced. Switch accounts under Accounts. The cache remains readable offline.
 
+Send ETH and Wrap ETH keep separate drafts. Switching accounts clears the recipient and both amounts. Viewing the current account preserves them.
+
 | Screen | What works |
 | --- | --- |
 | Portfolio | ETH and native USDC balances at the saved Ethereum block, agent panels, recent activity and native ETH transfers for local keys |
@@ -145,7 +147,7 @@ With the factory dependencies installed, run `bun run compile` and then
 `bun run bench` from the repository root. This plans the default wallet without
 running an agent or opening the wallet. It compares a separate record check
 followed by preview with the CLI's combined verification and preview. Both
-paths check all 33 records and must produce the same 31 reused actions.
+paths check all 36 records and must produce the same 31 reused actions.
 If a check fails, confirm that prompts, product, records and digest match.
 
 The JSON includes raw wall and process CPU milliseconds per plan, medians and

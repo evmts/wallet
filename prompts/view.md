@@ -6,7 +6,10 @@ Render portfolio, accounts, activity, explorer, native protocol apps, Studio, ag
 
 Ensure portfolio starts with no agents, external page, or pending transaction.
 
+Exercise transfer and wrap drafts in an in-memory NanoUI test with two synthetic accounts. Preserve drafts when viewing the current account and clear them on switching accounts. Never create keys or submit a transaction.
+
 ## Implementation
 
 Implement src/view.zig in Zig 0.17.1 for Apple Silicon. Follow the interface and contract tests. Preserve the local trust boundaries.
 Keep the forest and paper palette. Use high-contrast muted labels on both paper and cards, and legible persistent account and network indicators in the sidebar.
+Keep the ETH transfer recipient and amount separate from the WETH deposit amount. Clear all three drafts on account change, including after adding an account.

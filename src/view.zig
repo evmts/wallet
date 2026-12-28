@@ -70,7 +70,7 @@ fn abbrev(c: *C, s: Str) Str {
 fn copy(c: *C, s: Str) void {
     if (ui.button(c, "Copy", .{ .variant = .ghost, .size = 12, .icon = "doc.on.doc" }).clicked) c.clipboard.write(c.clipboard.ctx, s);
 }
-const Buffers = struct { address: ui.TextBuffer = .{}, name: ui.TextBuffer = .{}, query: ui.TextBuffer = .{}, to: ui.TextBuffer = .{}, amount: ui.TextBuffer = .{}, quote: ui.TextBuffer = .{}, html: ui.TextBuffer = .{}, appname: ui.TextBuffer = .{}, filter: ui.TextBuffer = .{} };
+const Buffers = struct { address: ui.TextBuffer = .{}, name: ui.TextBuffer = .{}, query: ui.TextBuffer = .{}, to: ui.TextBuffer = .{}, amount: ui.TextBuffer = .{}, wrap_amount: ui.TextBuffer = .{}, quote: ui.TextBuffer = .{}, html: ui.TextBuffer = .{}, appname: ui.TextBuffer = .{}, filter: ui.TextBuffer = .{} };
 const Account = struct {
     addr: Str = "",
     name: Str = "",
@@ -338,6 +338,15 @@ pub const State = struct {
         }
         try s.activity(c, ac, true);
     }
+    fn selectAccount(s: *State, accounts: []const store.Row, addr: Str) !void {
+        try s.db.put("selected", addr);
+        if (accounts.len == 0 or !eq(Account.from(accounts[0]).addr, addr)) {
+            s.b.to.clear();
+            s.b.amount.clear();
+            s.b.wrap_amount.clear();
+        }
+        s.go(.portfolio);
+    }
     fn wallets(s: *State, c: *C, accounts: []const store.Row) !void {
         const a = c.alloc();
         {
@@ -364,10 +373,9 @@ pub const State = struct {
                 const addr = if (watch) try sign.address(a, s.b.address.text()) else try sign.create(a);
                 const name = if (s.b.name.text().len == 0) abbrev(c, addr) else s.b.name.text();
                 try s.db.exec("INSERT INTO wallets(address,label,kind) VALUES(?,?,?) ON CONFLICT(address) DO UPDATE SET label=excluded.label", &.{ addr, name, if (watch) "Watch only" else "Keychain" });
-                try s.db.put("selected", addr);
+                try s.selectAccount(accounts, addr);
                 s.b.name.clear();
                 s.b.address.clear();
-                s.go(.portfolio);
             }
         }
         for (accounts, 0..) |r, i| {
@@ -380,10 +388,7 @@ pub const State = struct {
             ui.spacer(c);
             const select = button(c, if (i == 0) "View" else "Select", false);
             head.end();
-            if (select) {
-                try s.db.put("selected", ac.addr);
-                s.go(.portfolio);
-            }
+            if (select) try s.selectAccount(accounts, ac.addr);
             const address = row(c);
             note(c, ac.addr);
             copy(c, ac.addr);
@@ -511,8 +516,8 @@ pub const State = struct {
             if (eq(ac.kind, "Keychain")) {
                 const r = row(c);
                 defer r.end();
-                input(c, &s.b.amount, "Amount in ETH");
-                if (button(c, "Review deposit", true)) try s.run(.wrap, .{ .owner = ac.addr, .value = s.b.amount.text() });
+                input(c, &s.b.wrap_amount, "Amount in ETH");
+                if (button(c, "Review deposit", true)) try s.run(.wrap, .{ .owner = ac.addr, .value = s.b.wrap_amount.text() });
             } else note(c, "Select a Keychain account to wrap ETH on Ethereum.");
         }
         const b = box(c);
