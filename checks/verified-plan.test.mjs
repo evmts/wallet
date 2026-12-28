@@ -24,7 +24,7 @@ test("full verification preserves the recorded plan, keys and pending requests",
   }
 })
 
-test("full verification reads each record once, including all 43 unused entries", async (t) => {
+test("full verification reads each record once, including all 51 unused entries", async (t) => {
   const { seedDir } = input
   const { entries } = JSON.parse(readFileSync(join(seedDir, "manifest.json"), "utf8"))
   const expected = Object.values(entries).map((entry) => join(seedDir, "blobs", entry.outputs[0].sha256))
@@ -32,7 +32,7 @@ test("full verification reads each record once, including all 43 unused entries"
   syncBuiltinESMExports()
   try {
     const rows = await previewSteps({ ...input, author: authorSettings({}) })
-    assert.equal(expected.length - rows.length, 43)
+    assert.equal(expected.length - rows.length, 51)
     const files = read.mock.calls.map((call) => call.arguments[0])
     assert.equal(files.filter((path) => path === join(seedDir, "manifest.json")).length, 1)
     assert.deepEqual(files.filter((path) => path.startsWith(join(seedDir, "blobs"))).sort(), expected.sort())

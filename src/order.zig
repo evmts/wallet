@@ -36,8 +36,10 @@ pub const Order = struct {
     mover: Str,
     /// The contract that must approve whoever accepts. Empty when anyone can.
     zone: Str = "",
-    /// A signed swap. Its message does not name the signer, so `signer` can be empty here.
+    /// A signed swap, and the contract whose traders fill it. A CoW message does not name its signer, so `signer` can
+    /// be empty.
     swap: bool = false,
+    filler: Str = "",
     /// What arrives is fixed, and what leaves is a limit.
     exact: bool = false,
     /// Somebody can fill it piece by piece, always at this price or better.
@@ -55,6 +57,9 @@ pub const zone = "0x000056f7000000ece9003ca63978907a00ffd100";
 /// Checked against `domainSeparator()` and `vaultRelayer()` of the settlement contract on 28 December 2026.
 pub const cow = "0x9008d19f58aabd9ed0d60971565aa8510560ab41";
 pub const relayer = "0xc92e8bdf79f0507f65a392b0ab4667716bfe0110";
+/// UniswapX calls it the V2 Dutch Order Reactor. The address is in the UniswapX README, and its `permit2()` is Permit2.
+pub const reactor = "0x00000011f84b9aa48e5f8aa8b9897600006289be";
+const permit2 = "0x000000000022d473030f116ddee9f6b43ac78ba3";
 /// Takes ETH for an order. Its `cowSwapSettlement()` is the contract above.
 pub const flow = "0xba3cb449bd2b4adddbc894d8697f5170800eadec";
 pub fn market(address: Str) ?Market {
@@ -261,6 +266,7 @@ fn swapped(a: A, m: V) !?[]const Order {
         .end = end,
         .mover = relayer,
         .swap = true,
+        .filler = cow,
         .exact = eq(kind, "buy"),
         .parts = parts.bool,
     }});
@@ -284,7 +290,56 @@ pub fn sells(a: A, to: Str, value: u256, data: Str) !?[]const Order {
         .end = try x.word(6),
         .mover = flow,
         .swap = true,
+        .filler = cow,
         .parts = parts == 1,
+    }});
+}
+const dutch_types = [_]struct { Str, []const Field }{
+    .{ "PermitWitnessTransferFrom", &.{ .{ "permitted", "TokenPermissions" }, .{ "spender", "address" }, .{ "nonce", "uint256" }, .{ "deadline", "uint256" }, .{ "witness", "V2DutchOrder" } } },
+    .{ "TokenPermissions", &.{ .{ "token", "address" }, .{ "amount", "uint256" } } },
+    .{ "V2DutchOrder", &.{ .{ "info", "OrderInfo" }, .{ "cosigner", "address" }, .{ "baseInputToken", "address" }, .{ "baseInputStartAmount", "uint256" }, .{ "baseInputEndAmount", "uint256" }, .{ "baseOutputs", "DutchOutput[]" } } },
+    .{ "OrderInfo", &.{ .{ "reactor", "address" }, .{ "swapper", "address" }, .{ "nonce", "uint256" }, .{ "deadline", "uint256" }, .{ "additionalValidationContract", "address" }, .{ "additionalValidationData", "bytes" } } },
+    .{ "DutchOutput", &.{ .{ "token", "address" }, .{ "startAmount", "uint256" }, .{ "endAmount", "uint256" }, .{ "recipient", "address" } } },
+};
+/// A UniswapX order: a Permit2 transfer that only works together with the order attached to it. The amounts move from
+/// start to end, and the cosigner can only improve them.
+fn auction(a: A, v: V) !?[]const Order {
+    for (dutch_types) |t| if (!same(rpc.get(v, "types"), t[0], t[1])) return null;
+    const m = rpc.get(v, "message");
+    const permitted = rpc.get(m, "permitted");
+    const w = rpc.get(m, "witness");
+    const info = rpc.get(w, "info");
+    const spender = try sign.address(a, rpc.text(rpc.get(m, "spender")));
+    if (!eq(spender, reactor) or !eq(try sign.address(a, rpc.text(rpc.get(info, "reactor"))), reactor)) return null;
+    const sells_ = try sign.address(a, rpc.text(rpc.get(w, "baseInputToken")));
+    const first = try number(rpc.get(w, "baseInputStartAmount"));
+    const last = try number(rpc.get(w, "baseInputEndAmount"));
+    const end = try number(rpc.get(info, "deadline"));
+    // Permit2 cannot take ETH.
+    if (eq(sells_, none)) return null;
+    // The reactor builds the permit from the order. A signature where the two differ belongs to something else.
+    if (!eq(sells_, try sign.address(a, rpc.text(rpc.get(permitted, "token")))) or last != try number(rpc.get(permitted, "amount")) or first > last or
+        end != try number(rpc.get(m, "deadline")) or try number(rpc.get(info, "nonce")) != try number(rpc.get(m, "nonce"))) return null;
+    const list = rpc.list(rpc.get(w, "baseOutputs"));
+    if (list.len == 0) return null;
+    if (list.len > 16) return error.BadTypedData;
+    const gets = try a.alloc(Item, list.len);
+    for (list, gets) |x, *i| {
+        const token = try sign.address(a, rpc.text(rpc.get(x, "token")));
+        const one_ = try number(rpc.get(x, "startAmount"));
+        const two = try number(rpc.get(x, "endAmount"));
+        // UniswapX writes ETH as the zero address.
+        i.* = .{ .kind = if (eq(token, none)) .eth else .token, .token = if (eq(token, none)) "" else token, .least = @min(one_, two), .most = @max(one_, two), .to = try sign.address(a, rpc.text(rpc.get(x, "recipient"))) };
+    }
+    return try a.dupe(Order, &.{.{
+        .signer = try sign.address(a, rpc.text(rpc.get(info, "swapper"))),
+        .gives = try a.dupe(Item, &.{.{ .kind = .token, .token = sells_, .least = first, .most = last }}),
+        .gets = gets,
+        .start = 0,
+        .end = end,
+        .mover = permit2,
+        .swap = true,
+        .filler = reactor,
     }});
 }
 /// The orders in a signature request. Null when the message is not exactly an order that Field knows.
@@ -294,6 +349,7 @@ pub fn typed(a: A, v: V) !?[]const Order {
     // Sites write this address with a checksum. Without a chain, no contract accepts the signature.
     const checker = sign.address(a, rpc.text(rpc.get(domain, "verifyingContract"))) catch return null;
     if (rpc.get(domain, "chainId") == .null) return null;
+    if (eq(checker, permit2)) return if (eq(rpc.text(rpc.get(domain, "name")), "Permit2") and eq(rpc.text(rpc.get(v, "primaryType")), "PermitWitnessTransferFrom")) auction(a, v) else null;
     if (eq(checker, cow)) {
         const known = eq(rpc.text(rpc.get(domain, "name")), "Gnosis Protocol") and eq(rpc.text(rpc.get(domain, "version")), "v2");
         return if (known and eq(rpc.text(rpc.get(v, "primaryType")), "Order") and same(types, "Order", &swap_type)) swapped(a, rpc.get(v, "message")) else null;

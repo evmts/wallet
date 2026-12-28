@@ -66,6 +66,7 @@ pub fn known(address: Str) ?Name {
     if (eq(address, order.zone)) return .{ .address = order.zone, .name = "OpenSea" };
     if (eq(address, order.cow)) return .{ .address = order.cow, .name = "CoW Swap" };
     if (eq(address, order.relayer)) return .{ .address = order.relayer, .name = "CoW Swap's token mover" };
+    if (eq(address, order.reactor)) return .{ .address = order.reactor, .name = "UniswapX" };
     if (eq(address, order.flow)) return .{ .address = order.flow, .name = "CoW Swap" };
     if (order.market(address)) |n| return .{ .address = n.address, .name = n.name };
     for (trade.routers) |n| if (eq(n.address, address)) return .{ .address = n.address, .name = n.name };
@@ -94,7 +95,9 @@ pub const Grant = struct {
     }
 };
 pub const zero = "0x0000000000000000000000000000000000000000";
-pub const Move = struct { token: Str = "", to: Str, amount: u256 };
+/// `from` is empty when the sender's own assets leave. `id` names one item of a collection. The bytes of transferFrom
+/// are the same for an amount and an item, so `either` waits for the token to tell them apart.
+pub const Move = struct { token: Str = "", from: Str = "", to: Str, amount: u256, id: ?u256 = null, either: bool = false };
 pub const Call = struct { to: Str, value: u256 = 0, data: Str = "0x", odd: bool = false };
 pub const Typed = enum { permit, dai, permit2, transfer_once, order, unread };
 pub const Request = struct {
@@ -261,6 +264,20 @@ fn readData(a: A, out: *Lists, c: Call) !void {
         try out.grants.append(a, .{ .kind = .permit2, .token = try who(a, d, 0), .spender = try who(a, d, 1), .amount = amount, .expires = @intCast(until) });
     } else if (is(d, "transfer(address,uint256)")) {
         try out.moves.append(a, .{ .token = c.to, .to = try who(a, d, 0), .amount = try word(d, 1) });
+    } else if (is(d, "transferFrom(address,address,uint256)")) {
+        try out.moves.append(a, .{ .token = c.to, .from = try who(a, d, 0), .to = try who(a, d, 1), .amount = try word(d, 2), .either = true });
+    } else if (is(d, "safeTransferFrom(address,address,uint256)") or is(d, "safeTransferFrom(address,address,uint256,bytes)")) {
+        try out.moves.append(a, .{ .token = c.to, .from = try who(a, d, 0), .to = try who(a, d, 1), .amount = 1, .id = try word(d, 2) });
+    } else if (is(d, "safeTransferFrom(address,address,uint256,uint256,bytes)")) {
+        try out.moves.append(a, .{ .token = c.to, .from = try who(a, d, 0), .to = try who(a, d, 1), .amount = try word(d, 3), .id = try word(d, 2) });
+    } else if (is(d, "safeBatchTransferFrom(address,address,uint256[],uint256[],bytes)")) {
+        const bytes = try a.alloc(u8, d.len / 2 - 1);
+        _ = std.fmt.hexToBytes(bytes, d[2..]) catch return error.BadCalldata;
+        const args = trade.Abi{ .b = bytes[4..] };
+        const ids, const n = try args.array(2);
+        const counts, const m = try args.array(3);
+        if (n == 0 or n != m or n > 16) return error.BadCalldata;
+        for (0..n) |i| try out.moves.append(a, .{ .token = c.to, .from = try who(a, d, 0), .to = try who(a, d, 1), .amount = try counts.word(i), .id = try ids.word(i) });
     } else if (is(d, "deposit()") and eq(c.to, sign.weth)) {
         // The ETH movement is already listed. WETH comes back one for one.
     } else if (is(d, "withdraw(uint256)") and eq(c.to, sign.weth)) {
@@ -391,7 +408,7 @@ fn typed(a: A, v: V) !Request {
     const checker = try sign.address(a, target);
     if (try order.typed(a, v)) |orders| {
         for (orders[1..]) |o| if (!eq(o.signer, orders[0].signer)) return error.TwoSigners;
-        return .{ .typed = .order, .type_name = name, .checker = checker, .from = orders[0].signer, .orders = orders };
+        return .{ .typed = .order, .type_name = name, .checker = if (orders[0].filler.len > 0) orders[0].filler else checker, .from = orders[0].signer, .orders = orders };
     }
     var out: std.ArrayList(Grant) = .empty;
     var result = Request{ .type_name = name, .checker = checker };

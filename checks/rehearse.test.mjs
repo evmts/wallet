@@ -74,6 +74,13 @@ function simulate(fault, { blockStateCalls }, seen) {
         }
         return ok("0x" + word(1), logs)
       }
+      // Sending one item: transferFrom and both forms of safeTransferFrom. Only the owner can do it here.
+      if (fault.item && ["0x23b872dd", "0x42842e0e", "0xb88d4fde"].includes(selector)) {
+        if (address(arg(0)) !== fault.item && address(arg(0)) !== from) return refuse()
+        return ok("0x", fault.silent ? [] : [{ address: token, topics: [TRANSFER, "0x" + word(arg(0)), "0x" + word(arg(1)), "0x" + word(arg(2))], data: "0x" }])
+      }
+      if (fault.item && selector === "0xf242432a")
+        return ok("0x", [{ address: token, topics: ["0xc3d58168c5ae7397731d063d5bbf3d657854427343f4c083240f7aacaa2d0f62", pad(from), "0x" + word(arg(0)), "0x" + word(arg(1))], data: "0x" + word(arg(2)) + word(arg(3)) }])
       if (selector === "0x23b872dd") {
         const owner = address(arg(0)), k = key(owner, from)
         if (funded !== null && !block.used) { balance.set(owner, funded); block.used = true }
@@ -119,6 +126,8 @@ async function field(t, args, fault = {}) {
   const run = await new Promise((ok) => {
     const child = execFile(bin, args, { timeout: 30_000, env: { PATH: process.env.PATH, FIELD_EXECUTION: url, NO_PROXY: "127.0.0.1", no_proxy: "127.0.0.1" } },
       (e, stdout, stderr) => ok({ code: e ? e.code ?? e.signal : 0, stdout, stderr }))
+    // A usage error ends the program before it reads its input.
+    child.stdin.on("error", () => {})
     child.stdin.end(fault.stdin ?? "")
   })
   const json = args.includes("--json") && run.stdout ? JSON.parse(run.stdout) : null
@@ -282,6 +291,31 @@ test("extra requests and outer fields are never dropped without a word", async (
   }
   const odd = await field(t, ["--json", "--limit", "5", request(approve(app, MAX), { surprise: {} })])
   assert.notEqual(odd.code, 0)
+})
+
+test("sending an item names the item and who receives it", async (t) => {
+  const me = "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf", thief = "0x3333333333333333333333333333333333333333", args = (...x) => x.map(word).join("")
+  const forms = { plain: "0x23b872dd" + args(me, thief, 7), safe: "0x42842e0e" + args(me, thief, 7), data: "0xb88d4fde" + args(me, thief, 7, 128, 0), several: "0xf242432a" + args(me, thief, 7, 3, 160, 0), batch: "0x2eb2c2d6" + args(me, thief, 160, 256, 352, 2, 7, 8, 2, 1, 3, 0) }
+  for (const [name, data] of Object.entries(forms)) {
+    if (name !== "batch") {
+      const { report, code } = await field(t, ["--json", request(data, { from: me })], { collection: name !== "several", item: me })
+      assert.equal(code, 0, name + " " + report.headline)
+      assert.equal(report.headline, `Sends ${name === "several" ? "3 of " : ""}TOK #7 to 0x333333…3333. Nothing stays behind`)
+      assert(report.parties.some((p) => p.role === "Recipient" && p.address === thief))
+    }
+    const offline = await field(t, ["--json", "--offline", request(data, { from: me })])
+    assert.equal(offline.code, 0, name + " offline")
+    assert(offline.report.now.some((x) => /0x333333…3333/.test(x)), name + " " + offline.report.now)
+  }
+  // Without a sender, the call itself names the owner.
+  assert.equal((await field(t, ["--json", request(forms.safe)], { collection: true, item: me })).code, 0)
+  // An operator can move somebody else's item. That is not a send of your own.
+  const other = await field(t, ["--json", request("0x42842e0e" + args(app, thief, 7), { from: me })], { collection: true, item: app })
+  assert.match(other.report.headline, /^Moves TOK #7 from 0x[0-9a-f]{6}…[0-9a-f]{4} to 0x333333…3333/)
+  // A contract that does not report the move did something else.
+  assert.equal((await field(t, ["--json", request(forms.safe, { from: me })], { collection: true, item: me, silent: true })).code, 4)
+  // Damaged lists are never read as a send.
+  assert.equal((await field(t, ["--json", "--offline", request("0x2eb2c2d6" + args(me, thief, 160, 256, 352, 2, 7, 8, 1, 1, 0), { from: me })])).code, 4)
 })
 
 test("an approval of one item cannot hide control of the whole collection", async (t) => {

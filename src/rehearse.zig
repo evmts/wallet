@@ -372,7 +372,7 @@ const Run = struct {
     }
     /// A plain transfer to somebody else. Wrapping ETH only changes its form.
     fn leaves(r: *Run, m: ex.Move) bool {
-        return !r.mine(m.to) and !(m.token.len == 0 and eq(m.to, sign.weth));
+        return m.id == null and r.holds(m) and !r.mine(m.to) and !(m.token.len == 0 and eq(m.to, sign.weth));
     }
     fn sent(r: *Run, address: Str) u256 {
         var sum: u256 = 0;
@@ -380,6 +380,27 @@ const Run = struct {
             sum +|= m.amount;
         };
         return sum;
+    }
+    /// Whether a transfer takes the reader's own assets.
+    fn holds(r: *Run, m: ex.Move) bool {
+        return m.from.len == 0 or r.mine(m.from);
+    }
+    fn cargo(r: *Run, m: ex.Move) Str {
+        if (m.id) |id| return r.piece(m.token, id, m.amount);
+        // Without a run, only a known token says whether this number is an amount.
+        if (m.either and ex.known(m.token) == null) return r.print("{s} {s} (or that many units)", .{ r.symbol(m.token), r.tag(m.amount) });
+        return r.show(m.token, m.amount);
+    }
+    fn sends(r: *Run) Str {
+        const all = r.req.moves;
+        const m = all[0];
+        if (!r.holds(m) and all.len == 1) return r.print("Moves {s} from {s} to {s}. Nothing stays behind", .{ r.cargo(m), r.name(m.from), r.name(m.to) });
+        var what: Str = "";
+        for (all) |x| {
+            if (!eq(x.to, m.to) or !r.holds(x)) return "Moves assets once. Nothing stays behind";
+            what = r.join(what, r.cargo(x));
+        }
+        return r.print("Sends {s} to {s}. Nothing stays behind", .{ if (all.len > 3) r.print("{d} assets", .{all.len}) else what, r.name(m.to) });
     }
     fn mine(r: *Run, to: Str) bool {
         return to.len == 0 or eq(to, if (r.practice != null and r.req.from.len > 0) r.req.from else r.owner);
@@ -442,6 +463,7 @@ const Run = struct {
         try r.events(c, did, watch);
         for (checks.items) |x| try r.remains(x, got.calls);
         for (r.paid.items) |x| if (x.amount > 0) try r.now.append(a, r.print("{s} receives {s}", .{ r.name(x.to), r.show(x.token, x.amount) }));
+        for (r.req.moves) |m| if (!r.holds(m)) try r.now.append(a, r.print("{s} moves from {s} to {s}", .{ r.cargo(m), r.name(m.from), r.name(m.to) }));
         if (r.now.items.len == 0) try r.now.append(a, "No tokens or ETH move, except the network fee");
         try r.step("Now", if (r.req.calls.len == 1) "You confirm" else r.print("You confirm {d} calls", .{r.req.calls.len}), if (r.changes.items.len == 2 and r.changes.items[0].lost != r.changes.items[1].lost) r.print("{s}. {s}", .{ r.now.items[0], r.now.items[1] }) else r.now.items[0], .done);
     }
@@ -616,7 +638,7 @@ const Run = struct {
     /// Enough to move what was asked for and still have something left to lose.
     fn plenty(r: *Run, t: Token) u256 {
         var need = many(t, 5000);
-        for (r.req.moves) |m| if (eq(m.token, t.address)) {
+        for (r.req.moves) |m| if (m.id == null and eq(m.token, t.address)) {
             need = @max(need, m.amount *| 2);
         };
         for (r.grants.items) |g| if (eq(g.token, t.address) and !r.endless(g)) {
@@ -1108,7 +1130,7 @@ const Run = struct {
         const a = r.a;
         var o = given;
         if (o.signer.len == 0) {
-            o.signer = if (r.req.from.len > 0) r.req.from else if (ran and r.practice == null) r.owner else "";
+            o.signer = if (ran and r.practice == null and r.req.calls.len > 0) r.owner else if (r.req.from.len > 0) r.req.from else if (ran and r.practice == null) r.owner else "";
             // The message names one address and nobody says whose it is.
             if (o.signer.len == 0 and o.gets[0].to.len > 0) {
                 r.assumed = o.gets[0].to;
@@ -1120,6 +1142,9 @@ const Run = struct {
                 o.gets = own_;
             }
         }
+        if (r.time > 0 and o.end <= r.time) return .{ .blind = true, .headline = r.print("This order ended on {s}. Nobody can accept it", .{until(a, o.end)}) };
+        const wrong = ran and r.practice == null and !eq(o.signer, r.owner);
+        if (wrong) try r.warnings.append(a, r.print("{s} must sign this, not the address that you gave.", .{o.signer}));
         var gives: Str = "";
         var goods = false;
         var open = false;
@@ -1157,14 +1182,14 @@ const Run = struct {
             const price = kept +| x.item.most;
             if (price == 0) continue;
             // What a buyer pays on top of an offer for an item does not cost the signer anything.
-            if (!goods) continue;
-            try fees.append(a, r.print("{s} receives {s}, {s} of the price", .{ r.name(x.item.to), r.thing(x.item, x.item.most), r.share(x.item.most, price) }));
-            if (x.item.most > price / 4) {
+            if (!goods and !o.swap) continue;
+            try fees.append(a, r.print("{s} receives {s}{s}, {s} of the {s}", .{ r.name(x.item.to), r.thing(x.item, x.item.most), if (o.swap and own.len > 0) " on top of that" else "", r.share(x.item.most, price), if (o.swap) "result" else "price" }));
+            if (x.item.most > price / 4 and !(o.swap and own.len == 0)) {
                 bad = true;
-                try r.warnings.append(a, r.print("{s} of the price goes to {s}, not to you.", .{ r.share(x.item.most, price), x.item.to }));
+                try r.warnings.append(a, r.print("{s} of the {s} goes to {s}, not to you.", .{ r.share(x.item.most, price), if (o.swap) "result" else "price", x.item.to }));
             }
         }
-        const who = if (o.swap) "CoW Swap" else if (buyer.len > 0) r.name(buyer) else if (o.zone.len > 0) r.print("Anyone that {s} approves", .{r.name(o.zone)}) else "Anyone";
+        const who = if (o.swap) r.name(o.filler) else if (buyer.len > 0) r.name(buyer) else if (o.zone.len > 0) r.print("Anyone that {s} approves", .{r.name(o.zone)}) else "Anyone";
         try r.stays.append(a, r.print("{s} can {s} this{s}. You are not asked again", .{ who, if (o.swap) "fill" else "accept", end }));
         if (o.parts) try r.stays.append(a, "It can be filled in parts, each at this price or better");
         if (gets.len > 0 and solo) try r.stays.append(a, r.print("You then receive {s}{s}", .{ if (falls or (o.swap and !o.exact)) "at least " else "", gets }));
@@ -1172,12 +1197,11 @@ const Run = struct {
         if (far(o.end)) try r.stays.append(a, "It has no end date");
         // Without a run there is no clock, so the start is always worth stating.
         if (o.start > r.time) try r.stays.append(a, r.print("It starts on {s}", .{until(r.a, o.start)}));
-        if (r.time > 0 and o.end <= r.time) try r.warnings.append(a, r.print("This order ended on {s}. Nobody can accept it.", .{until(r.a, o.end)}));
         if (falls) try r.warnings.append(a, "The amount you receive changes over time. Field shows the lowest one.");
         for (own) |x| for (r.tokens.items) |t| if (eq(t.address, x.item.token) and t.poses.len > 0) {
             bad = true;
         };
-        if (o.swap and !eq(o.gets[0].to, o.signer)) {
+        if (o.swap and own.len == 0) {
             try r.warnings.append(a, r.print("At least {s} goes to {s}, not to you.", .{ r.thing(o.gets[0], o.gets[0].least), o.gets[0].to }));
             return .{ .bad = true, .headline = r.print("Swaps {s}, but somebody else gets the result", .{gives}) };
         }
@@ -1203,13 +1227,19 @@ const Run = struct {
             if (r.limits.items.len == 0) try r.limits.append(a, "The price comes from Uniswap v2 and v3. Other markets can pay more");
             if (poor) try r.warnings.append(a, r.print("{s} is far below what Uniswap pays now. Whoever fills the order can keep the difference.", .{gets}));
         } else if (ran) try r.limits.append(a, "Field has no price to compare this order with. Compare the amounts yourself");
+        // 0.00001 ETH was under two cents in December 2026. An honest gift says zero, so a price like this hides one.
+        const dust = goods and own.len == 1 and (own[0].item.token.len == 0 or eq(own[0].item.token, sign.weth)) and own[0].item.least < 10_000_000_000_000;
+        if (dust) {
+            bad = true;
+            try r.warnings.append(a, r.print("{s} is almost nothing. Do not sign this unless it is a gift.", .{gets}));
+        }
         const verb = if (o.swap) "Swaps" else if (goods) "Sells" else "Offers";
-        const line = if (o.exact) r.print("Buys {s} for at most {s}{s}", .{ gets, gives, if (solo) end else "" }) else r.print("{s} {s} for {s}{s}{s}", .{ verb, gives, if (falls or o.swap) "at least " else "", gets, if (solo) end else "" });
+        const line = if (o.exact) r.print("Buys {s} for at most {s}{s}", .{ gets, gives, if (solo) end else "" }) else r.print("{s} {s} for {s}{s}{s}", .{ verb, gives, if (dust) "" else if (falls or o.swap) "at least " else "", if (dust) "almost nothing" else gets, if (solo) end else "" });
         if (r.assumed.len > 0 and !poor) {
             try r.warnings.append(a, r.print("The result goes to {s}. Field took this to be your address. If it is not, do not confirm.", .{r.assumed}));
             return .{ .bad = true, .headline = r.print("{s}. Check that {s} is your address", .{ line, r.name(r.assumed) }) };
         }
-        return .{ .bad = bad, .blind = blind, .headline = if (poor) r.print("{s}, far below the price now", .{line}) else line };
+        return .{ .bad = bad, .blind = blind or wrong, .headline = if (poor) r.print("{s}, far below the price now", .{line}) else line };
     }
     fn places(r: *Run, c: anytype) !bool {
         var s = Sim{ .a = r.a };
@@ -1287,19 +1317,23 @@ const Run = struct {
         var blind = false;
         for (all, out, 1..) |o, *x, n| {
             const from = r.stays.items.len;
+            const then = r.now.items.len;
+            const warned = r.warnings.items.len;
             const one = try r.offer(o, all.len == 1, ran, if (n <= r.quotes.len) r.quotes[n - 1] else .{});
             blind = blind or one.blind;
             if (worst == null or (one.bad and !worst.?.bad) or (one.blind and !worst.?.bad and !worst.?.blind)) worst = one;
             // One signature agrees to every order, so every order gets its own line.
             if (all.len > 1) {
-                for (r.stays.items[from..]) |*line| line.* = r.print("Order {d}: {s}", .{ n, line.* });
+                for ([_][]Str{ r.stays.items[from..], r.now.items[then..], r.warnings.items[warned..] }) |lines| for (lines) |*line| {
+                    line.* = r.print("Order {d}: {s}", .{ n, line.* });
+                };
                 try r.stays.insert(a, from, r.print("Order {d}: {s}", .{ n, one.headline }));
             }
             x.* = .{ .gives = try r.things(o.gives), .gets = try r.things(o.gets), .start = std.math.cast(u64, o.start) orelse std.math.maxInt(u64), .end = std.math.cast(u64, o.end) orelse std.math.maxInt(u64), .mover = o.mover };
         }
         const first = worst.?;
-        if (placed) try r.ends.append(a, "After the end date, the contract returns unfilled ETH to you. Anybody can trigger that");
-        try r.ends.append(a, if (all[0].swap and !placed) "To end it sooner, cancel the order on the site. That is free, but only a cancellation on Ethereum is certain" else "To end it sooner, cancel the order on Ethereum. That costs a network fee");
+        if (placed) try r.ends.append(a, "After the end date, the contract returns unfilled ETH to you");
+        try r.ends.append(a, if (eq(all[0].filler, order.cow) and !placed) "Cancelling on the site is free but can come too late. Cancelling on Ethereum is certain and costs a network fee" else "To end it sooner, cancel the order on Ethereum. That costs a network fee");
         if (all[0].gives.len > 0 and all[0].gives[0].unique()) try r.ends.append(a, "Moving the item away only pauses the order. It works again if the item comes back");
         try r.party("App", r.req.checker);
         for (all) |o| {
@@ -1307,7 +1341,7 @@ const Run = struct {
             if (o.zone.len > 0) try r.party("Approves", o.zone);
             for (o.gives) |i| if (i.token.len > 0) try r.party("Token", i.token);
             for (o.gets) |i| if (i.token.len > 0) try r.party("Token", i.token);
-            for (o.gets) |i| if (!eq(i.to, o.signer)) try r.party("Pays", i.to);
+            for (o.gets) |i| if (i.to.len > 0 and !eq(i.to, if (o.signer.len > 0) o.signer else r.req.from)) try r.party("Pays", i.to);
         }
         try r.limits.append(a, "The contract enforces these terms exactly. Field read them and did not fill the order in a run");
         for (all) |o| if (o.gives.len > 0 and o.gives[0].unique()) {
@@ -1440,6 +1474,10 @@ const Run = struct {
             const part = r.share(f.millionths, 1_000_000);
             if (f.millionths > 50_000) elsewhere = true;
             if (f.millionths > 50_000) try r.warnings.append(a, r.print("{s} of the result goes to {s}, not to you.", .{ part, f.to })) else try r.now.append(a, r.print("{s} keeps {s} of the result as a fee", .{ r.name(f.to), part }));
+        };
+        for (r.req.moves) |m| if (m.id != null and r.holds(m) and !r.mine(m.to)) {
+            elsewhere = true;
+            try r.warnings.append(a, r.print("{s} goes to {s}, not to you.", .{ r.cargo(m), m.to }));
         };
         if (!ran) for (r.req.moves) |m| if (r.leaves(m)) {
             elsewhere = true;
@@ -1637,6 +1675,14 @@ const Run = struct {
                 try r.warnings.append(a, r.print("{s} did not report how many tokens exist. This limit could be more than you will ever own.", .{r.symbol(g.token)}));
             };
         }
+        if (ran and !failed) for (r.req.moves) |m| if (m.id != null and r.holds(m) and !r.mine(m.to)) {
+            const left = for (r.changes.items) |x| {
+                if (x.lost and eq(x.token, m.token)) break true;
+            } else false;
+            if (left) continue;
+            vague = true;
+            try r.warnings.append(a, r.print("The contract did not report that {s} moved. It did something else.", .{r.cargo(m)}));
+        };
         const foreign = !ran and r.req.canceler.len > 0 and r.req.from.len > 0 and !eq(r.req.canceler, r.req.from);
         if (foreign) vague = true;
         const unread = r.req.unread > 0 or failed or vague;
@@ -1655,7 +1701,7 @@ const Run = struct {
                 else => if (g.kind == .permit2 and !far(g.expires)) r.print("Lets {s} take all your {s} until {s}", .{ r.name(g.spender), r.symbol(g.token), until(a, g.expires) }) else r.print("Lets {s} take all your {s}, now and later", .{ r.name(g.spender), r.symbol(g.token) }),
             },
             else => if (g.kind == .nft) r.print("Lets {s} move one {s}", .{ r.name(g.spender), r.symbol(g.token) }) else if (g.adds) r.print("Raises the {s} limit of {s}", .{ r.symbol(g.token), r.name(g.spender) }) else r.print("Lets {s} take up to {s}", .{ r.name(g.spender), r.show(g.token, g.amount) }),
-        } else if (r.req.typed != null and r.req.unread > 0) "Field cannot read this signature. Do not sign what you cannot read" else if (foreign) r.print("Cancels nothing. Only {s} can cancel this order", .{r.name(r.req.canceler)}) else if (failed) "This request failed in rehearsal" else if (unread) if (r.req.unread == 0 and r.grants.items.len > 0) r.print("Asks to end access for {s}. Field could not check that it works", .{r.name(r.grants.items[0].spender)}) else "Field cannot fully read this request" else if (r.grants.items.len > 0) r.print("Ends access for {s}", .{r.name(r.grants.items[0].spender)}) else if (r.req.moves.len == 1 and r.req.moves[0].token.len == 0 and eq(r.req.moves[0].to, sign.weth)) r.print("Turns {s} into WETH. Nothing stays behind", .{r.show("", r.req.moves[0].amount)}) else if (ends_orders and r.req.moves.len == 0) (if (r.req.cancels_all) "Cancels every marketplace order you signed so far. Nothing stays behind" else r.print("Cancels {d} marketplace order{s}. Nothing stays behind", .{ r.req.cancels, if (r.req.cancels == 1) "" else "s" })) else if (r.req.moves.len == 1) r.print("Sends {s} to {s}. Nothing stays behind", .{ r.show(r.req.moves[0].token, r.req.moves[0].amount), r.name(r.req.moves[0].to) }) else "Moves assets once. Nothing stays behind";
+        } else if (r.req.typed != null and r.req.unread > 0) "Field cannot read this signature. Do not sign what you cannot read" else if (foreign) r.print("Cancels nothing. Only {s} can cancel this order", .{r.name(r.req.canceler)}) else if (failed) "This request failed in rehearsal" else if (unread) if (r.req.unread == 0 and r.grants.items.len > 0) r.print("Asks to end access for {s}. Field could not check that it works", .{r.name(r.grants.items[0].spender)}) else "Field cannot fully read this request" else if (r.grants.items.len > 0) r.print("Ends access for {s}", .{r.name(r.grants.items[0].spender)}) else if (r.req.moves.len == 1 and r.req.moves[0].token.len == 0 and eq(r.req.moves[0].to, sign.weth)) r.print("Turns {s} into WETH. Nothing stays behind", .{r.show("", r.req.moves[0].amount)}) else if (ends_orders and r.req.moves.len == 0) (if (r.req.cancels_all) "Cancels every marketplace order you signed so far. Nothing stays behind" else r.print("Cancels {d} marketplace order{s}. Nothing stays behind", .{ r.req.cancels, if (r.req.cancels == 1) "" else "s" })) else if (r.req.moves.len > 0) r.sends() else "Moves assets once. Nothing stays behind";
         const traded = r.req.trades.len > 0 and !failed and r.req.unread == 0 and r.survives == null;
         const late: u64 = if (failed) r.overdue() else 0;
         const headline = if (late > 0) r.print("This request ran out on {s}. Go back to the site and start again", .{until(a, late)}) else if (!traded) permission else if (live > 0 and std.mem.startsWith(u8, permission, "Lets ")) r.print("{s}, and lets {s}", .{ r.exchange(false), permission[5..] }) else if (live > 0 or vague) permission else switch (deal) {
@@ -1841,10 +1887,12 @@ pub fn read(a: A, req: ex.Request) !Report {
     const unsure = grants.items.len > 0;
     try grants.appendSlice(a, req.grants);
     asked.grants = grants.items;
-    var r = try begin(a, asked, req.from, null);
+    if (asked.from.len == 0) asked.from = donor(req);
+    var r = try begin(a, asked, asked.from, null);
     if (unsure) try r.warnings.append(a, "This request approves the same address more than once. For most tokens only the last approval counts. Rehearse online to be sure.");
-    for (req.moves) |m| try r.now.append(a, r.print("You send {s} to {s}", .{ r.show(m.token, m.amount), r.name(m.to) }));
+    for (req.moves) |m| try r.now.append(a, if (r.holds(m)) r.print("You send {s} to {s}", .{ r.cargo(m), r.name(m.to) }) else r.print("{s} moves from {s} to {s}", .{ r.cargo(m), r.name(m.from), r.name(m.to) }));
     for (req.trades) |t| for (t.pays) |p| try r.now.append(a, r.print("You send {s}", .{r.spends(p)}));
+    if (r.now.items.len == 0 and (req.cancels > 0 or req.cancels_all) and req.unread == 0) try r.now.append(a, "Nobody can accept these orders any more");
     if (r.now.items.len == 0) try r.now.append(a, if (req.typed != null) "Nothing happens on Ethereum yet" else "No transfer in the readable part of the request");
     return r.finish("Read offline. Nothing was simulated, signed or sent.", false);
 }
@@ -1864,10 +1912,21 @@ fn failedNow(r: Report) bool {
     for (r.steps) |x| if (x.outcome == .failed) return true;
     return false;
 }
+/// A transfer names whose assets leave. When every transfer names the same address, that is almost always the sender.
+fn donor(req: ex.Request) Str {
+    var only: Str = "";
+    for (req.moves) |m| if (m.from.len > 0) {
+        if (only.len > 0 and !eq(only, m.from)) return "";
+        only = m.from;
+    };
+    return only;
+}
 /// Older routers name the address to pay. When there is only one, take it to be the reader and say so.
 fn payee(req: ex.Request) Str {
     // Only the signer can cancel an order.
     if (req.canceler.len > 0) return req.canceler;
+    const own = donor(req);
+    if (own.len > 0) return own;
     var only: Str = "";
     for (req.trades) |t| for (t.gains) |g| if (g.to.len > 0) {
         if (only.len > 0 and !eq(only, g.to)) return "";
@@ -1906,12 +1965,20 @@ fn rehearse(a: A, c: anytype, given: ex.Request, owner: Str, practice: ?sign.Pra
         }
         r.req.orders = &.{};
     }
+    for (req.moves) |m| if (m.token.len > 0) try r.learn(c, m.token);
+    const moves = try a.dupe(ex.Move, req.moves);
+    for (moves) |*m| if (m.either) {
+        m.either = false;
+        if (!r.token(m.token).nft) continue;
+        m.id = m.amount;
+        m.amount = 1;
+    };
+    r.req.moves = moves;
     r.resign() catch |e| switch (e) {
         error.NoSeparator => try r.limits.append(a, "Field could not replace the signature in this request with one from the practice wallet. Rehearse with your own address"),
         else => return e,
     };
     try r.guess(c);
-    for (req.moves) |m| if (m.token.len > 0) try r.learn(c, m.token);
     for (req.calls) |x| if (eq(x.to, sign.weth)) try r.learn(c, x.to);
     if (req.typed) |t| if (t == .permit2 or t == .transfer_once) try r.learn(c, ex.permit2);
     for (r.grants.items) |*g| if (g.token.len > 0) {

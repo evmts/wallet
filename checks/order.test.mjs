@@ -92,6 +92,17 @@ test("a sale whose price mostly goes elsewhere is called out", async () => {
   says(report.warnings, new RegExp(`of the price goes to ${thief}, not to you`))
 })
 
+test("an item sold for almost nothing is called out", async () => {
+  // A phishing site asks for a listing at one wei. It is not zero, so it is not called a gift.
+  const { report, code } = await read(sign(order([ape()], [eth(me, 1n)])))
+  assert.equal(code, 5)
+  assert.match(report.headline, /^Sells 0x111111…1111 #7 for almost nothing/)
+  says(report.warnings, /0\.000000000000000001 ETH is almost nothing/)
+  assert.equal((await read(sign(order([ape()], [weth(me, 10n ** 12n)])))).code, 5)
+  // Cheap items are ordinary. Real listings start near 0.0001 ETH.
+  assert.equal((await read(sign(order([ape()], [eth(me, 10n ** 14n)])))).code, 0)
+})
+
 test("a falling price shows its lowest point", async () => {
   const { report } = await read(sign(order([ape()], [eth(me, ETHER, ETHER / 100n)])))
   assert.match(report.headline, /for at least 0\.01 ETH/)
@@ -118,6 +129,8 @@ test("one bad order in a bulk signature decides the result", async () => {
   const { report, code } = await read(bulk(fine, order([ape(9n)], [eth(me, 0n)]), fine, blank))
   assert.equal(code, 5)
   assert.equal(report.headline, "Gives away 0x111111…1111 #9 for nothing, and signs 2 more orders")
+  // A warning about one order must not read as if it covers them all.
+  says(report.warnings, /^Order 2: You receive nothing for 0x111111…1111 #9/)
   assert.equal(report.orders.length, 3)
 })
 
@@ -165,6 +178,7 @@ test("a cancellation counts its orders and never hides a second signer", async (
   const { report, code } = await read(cancel(mine, mine))
   assert.equal(code, 0)
   assert.equal(report.headline, "Cancels 2 marketplace orders. Nothing stays behind")
+  says(report.now, /^Nobody can accept these orders any more/)
   assert.equal((await read(cancel(mine, { ...mine, offerer: thief }))).code, 4)
   const theirs = await read(cancel({ ...mine, offerer: thief }))
   assert.equal(theirs.code, 4)
@@ -250,7 +264,7 @@ test("a signed swap states its minimum, its end and who can take the tokens", as
   assert.equal(report.headline, "Swaps 1 WETH for at least 2,900 USDC until 2027-02-14")
   says(report.stays, /^CoW Swap can fill this until 2027-02-14\. You are not asked again/)
   says(report.stays, /^You then receive at least 2,900 USDC/)
-  says(report.ends, /cancel the order on the site\. That is free, but only a cancellation on Ethereum is certain/)
+  says(report.ends, /^Cancelling on the site is free but can come too late\. Cancelling on Ethereum is certain and costs a network fee/)
   assert(report.parties.some((p) => p.role === "Moves" && p.address === "0xc92e8bdf79f0507f65a392b0ab4667716bfe0110"))
   // An older order also pays a fixed fee from the same token.
   assert.match((await read(swap({ feeAmount: String(ETHER / 10n) }))).report.headline, /^Swaps 1\.1 WETH/)
@@ -263,10 +277,13 @@ test("a signed swap states its minimum, its end and who can take the tokens", as
 })
 
 test("a signed swap that pays somebody else is called out", async () => {
-  assert.equal((await read(swap({ receiver: me }))).code, 0)
+  const own = await read(swap({ receiver: me }))
+  assert.equal(own.code, 0)
+  assert(!own.report.parties.some((p) => p.address === me), "the reader's own address is not a stranger")
   const theirs = await read(swap({ receiver: thief }))
   assert.equal(theirs.code, 5)
   assert.equal(theirs.report.headline, "Swaps 1 WETH, but somebody else gets the result")
+  assert.equal(theirs.report.warnings.length, 1, JSON.stringify(theirs.report.warnings))
   says(theirs.report.warnings, /^At least 2,900 USDC goes to 0x3333333333333333333333333333333333333333, not to you/)
   // Without an address next to the message, nobody can tell whose address it names.
   const alone = await read(swap({ receiver: thief }, { from: "" }))
@@ -282,7 +299,7 @@ test("a message that only looks like a signed swap is not read as one", async ()
 })
 
 // A local endpoint with one Uniswap pool. `rate` is what it pays for one WETH, in USDC.
-const priced = async (t, request, rate, depth = 0n, refuses = false) => {
+const priced = async (t, request, rate, depth = 0n, refuses = false, more = []) => {
   const text = (s) => "0x" + word(32) + word(s.length) + Buffer.from(s).toString("hex").padEnd(64, "0")
   const reply = ({ to, data }) => {
     if (to === FLOW) return refuses ? undefined : "0x" + word(1)
@@ -303,7 +320,7 @@ const priced = async (t, request, rate, depth = 0n, refuses = false) => {
     res.setHeader("Content-Type", "application/json"); res.end(JSON.stringify({ jsonrpc: "2.0", id, result }))
   })
   await new Promise((ok) => server.listen(0, "127.0.0.1", ok)); t.after(() => server.close())
-  const run = await new Promise((ok) => execFile(bin, ["--json", request], { timeout: 30_000, env: { PATH: process.env.PATH, FIELD_EXECUTION: "http://127.0.0.1:" + server.address().port, NO_PROXY: "127.0.0.1", no_proxy: "127.0.0.1" } }, (e, stdout) => ok({ code: e ? e.code ?? e.signal : 0, stdout })))
+  const run = await new Promise((ok) => execFile(bin, ["--json", ...more, request], { timeout: 30_000, env: { PATH: process.env.PATH, FIELD_EXECUTION: "http://127.0.0.1:" + server.address().port, NO_PROXY: "127.0.0.1", no_proxy: "127.0.0.1" } }, (e, stdout) => ok({ code: e ? e.code ?? e.signal : 0, stdout })))
   return { code: run.code, report: JSON.parse(run.stdout).report }
 }
 
@@ -351,6 +368,67 @@ test("an order that sells ETH states its minimum and how the ETH comes back", as
   const refused = await priced(t, JSON.stringify(sellEth()), 3000, 0n, true)
   assert.equal(refused.code, 4)
   assert.match(refused.report.headline, /failed/)
+})
+
+// A UniswapX order is a Permit2 signature with the order attached. The types are the published ones.
+const PERMIT2 = "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+const REACTOR = "0x00000011F84B9aa48e5f8aA8B9897600006289Be"
+const dutchTypes = {
+  EIP712Domain: fields("string name,uint256 chainId,address verifyingContract"),
+  PermitWitnessTransferFrom: fields("TokenPermissions permitted,address spender,uint256 nonce,uint256 deadline,V2DutchOrder witness"),
+  TokenPermissions: fields("address token,uint256 amount"),
+  V2DutchOrder: fields("OrderInfo info,address cosigner,address baseInputToken,uint256 baseInputStartAmount,uint256 baseInputEndAmount,DutchOutput[] baseOutputs"),
+  OrderInfo: fields("address reactor,address swapper,uint256 nonce,uint256 deadline,address additionalValidationContract,bytes additionalValidationData"),
+  DutchOutput: fields("address token,uint256 startAmount,uint256 endAmount,address recipient"),
+}
+const dutch = ({ outputs = [[USDC, 3000000000n, 2900000000n, me]], permitted = {}, message = {}, info = {}, witness = {}, more = {} } = {}) => JSON.stringify({ domain: { name: "Permit2", chainId: 1, verifyingContract: PERMIT2 }, types: { ...dutchTypes, ...more }, primaryType: "PermitWitnessTransferFrom", message: {
+  permitted: { token: WETH, amount: String(ETHER), ...permitted }, spender: REACTOR, nonce: "7", deadline: "1802592000", ...message,
+  witness: { info: { reactor: REACTOR, swapper: me, nonce: "7", deadline: "1802592000", additionalValidationContract: ZERO, additionalValidationData: "0x", ...info }, cosigner: market, baseInputToken: WETH, baseInputStartAmount: String(ETHER), baseInputEndAmount: String(ETHER), baseOutputs: outputs.map(([token, start, end, recipient]) => ({ token, startAmount: String(start), endAmount: String(end), recipient })), ...witness } } })
+
+test("a UniswapX order states its lowest result and is used once", async (t) => {
+  const { report, code } = await read(dutch())
+  assert.equal(code, 0, report.headline)
+  assert.equal(report.headline, "Swaps 1 WETH for at least 2,900 USDC until 2027-02-14")
+  says(report.stays, /^UniswapX can fill this until 2027-02-14/)
+  assert(report.parties.some((p) => p.role === "Moves" && p.address === PERMIT2.toLowerCase()))
+  // Part of the output can be the site's fee. The signer's own part is the promise.
+  const fee = await read(dutch({ outputs: [[USDC, 3000000000n, 2900000000n, me], [USDC, 7500000n, 7500000n, market]] }))
+  assert.equal(fee.code, 0)
+  assert.match(fee.report.headline, /for at least 2,900 USDC/)
+  says(fee.report.stays, /^0x444444…4444 receives 7\.5 USDC on top of that, 0\.2% of the result/)
+  // A large part for somebody else is not a fee.
+  assert.equal((await read(dutch({ outputs: [[USDC, 1000000000n, 1000000000n, me], [USDC, 2000000000n, 2000000000n, thief]] }))).code, 5)
+  const theirs = await read(dutch({ outputs: [[USDC, 3000000000n, 2900000000n, thief]] }))
+  assert.equal(theirs.code, 5)
+  assert.match(theirs.report.headline, /somebody else gets the result/)
+  assert.equal((await priced(t, dutch({ outputs: [[USDC, 3000000000n, 1n, me]] }), 3000)).code, 5)
+})
+
+test("a Permit2 signature that does not match its order is not read as one", async () => {
+  // The reactor builds the permit from the order. If the two differ, the signature is for something else.
+  for (const x of [{ permitted: { amount: String(2n * ETHER) } }, { permitted: { token: USDC } }, { message: { spender: thief } }, { message: { deadline: "1802592001" } }, { message: { nonce: "8" } }, { info: { reactor: thief } }, { message: { spender: thief }, info: { reactor: thief } }, { outputs: [] }, { more: { DutchOutput: fields("address token,uint256 endAmount,uint256 startAmount,address recipient") } }, { more: { V2DutchOrder: dutchTypes.V2DutchOrder.slice(1) } }, { more: { TokenPermissions: fields("address token,uint256 value") } }]) assert.notEqual((await read(dutch(x))).code, 0, JSON.stringify(x, (_, v) => typeof v === "bigint" ? String(v) : v))
+})
+
+test("an order that ended or belongs to another account is not called fine", async (t) => {
+  // The endpoint's clock is past this end date.
+  const ended = await priced(t, swap({ validTo: 1700000000 }), 3000)
+  assert.equal(ended.code, 4)
+  assert.match(ended.report.headline, /^This order ended on 2023-11-14/)
+  assert(!ended.report.stays.some((x) => /You then receive/.test(x)))
+  const theirs = await priced(t, dutch({ info: { swapper: thief }, outputs: [[USDC, 3000000000n, 2900000000n, thief]] }), 3000, 0n, false, ["--as", me])
+  assert.equal(theirs.code, 4)
+  says(theirs.report.warnings, /0x3333333333333333333333333333333333333333 must sign this, not the address that you gave/)
+  assert.equal((await priced(t, dutch(), 3000, 0n, false, ["--as", me])).code, 0)
+  // Permit2 cannot move ETH, so an order that pays with the zero address is not one.
+  assert.notEqual((await read(dutch({ permitted: { token: ZERO }, witness: { baseInputToken: ZERO } }))).code, 0)
+})
+
+test("an item sent to somebody else in the same batch as a trade is called out", async () => {
+  const sale = JSON.parse(buy(order([ape()], [eth(me, ETHER)]), { value: ETHER }))
+  const send = { to: APES, data: "0x42842e0e" + [thief, market, 9].map(word).join("") }
+  const { report, code } = await read(JSON.stringify({ from: thief, calls: [{ to: sale.to, value: sale.value, data: sale.data }, send] }))
+  assert.equal(code, 5, report.headline)
+  says(report.warnings, /0x111111…1111 #9 goes to 0x4444444444444444444444444444444444444444, not to you/)
 })
 
 test("damaged order data is never read as fine", async () => {
