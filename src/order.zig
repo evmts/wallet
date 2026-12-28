@@ -36,6 +36,12 @@ pub const Order = struct {
     mover: Str,
     /// The contract that must approve whoever accepts. Empty when anyone can.
     zone: Str = "",
+    /// A signed swap. Its message does not name the signer, so `signer` can be empty here.
+    swap: bool = false,
+    /// What arrives is fixed, and what leaves is a limit.
+    exact: bool = false,
+    /// Somebody can fill it piece by piece, always at this price or better.
+    parts: bool = false,
 };
 pub const Market = struct { address: Str, name: Str, version: Str };
 /// Checked against `information()` of each contract, and the conduit against its controller, on 28 December 2026.
@@ -46,6 +52,11 @@ pub const markets = [_]Market{
 pub const conduit = "0x1e0049783f008a0085193e00003d00cd54003c71";
 /// The zone of nearly every OpenSea order. It calls itself `OpenSeaSignedZone` in `getSeaportMetadata()`.
 pub const zone = "0x000056f7000000ece9003ca63978907a00ffd100";
+/// Checked against `domainSeparator()` and `vaultRelayer()` of the settlement contract on 28 December 2026.
+pub const cow = "0x9008d19f58aabd9ed0d60971565aa8510560ab41";
+pub const relayer = "0xc92e8bdf79f0507f65a392b0ab4667716bfe0110";
+/// Takes ETH for an order. Its `cowSwapSettlement()` is the contract above.
+pub const flow = "0xba3cb449bd2b4adddbc894d8697f5170800eadec";
 pub fn market(address: Str) ?Market {
     for (markets) |m| if (eq(m.address, address)) return m;
     return null;
@@ -218,11 +229,76 @@ const order_type = [_]Field{
     .{ "orderType", "uint8" }, .{ "startTime", "uint256" },  .{ "endTime", "uint256" },   .{ "zoneHash", "bytes32" },
     .{ "salt", "uint256" },    .{ "conduitKey", "bytes32" }, .{ "counter", "uint256" },
 };
-/// The orders in a signature request. Null when the message is not exactly a Seaport order.
+const swap_type = [_]Field{
+    .{ "sellToken", "address" }, .{ "buyToken", "address" },       .{ "receiver", "address" },        .{ "sellAmount", "uint256" },
+    .{ "buyAmount", "uint256" }, .{ "validTo", "uint32" },         .{ "appData", "bytes32" },         .{ "feeAmount", "uint256" },
+    .{ "kind", "string" },       .{ "partiallyFillable", "bool" }, .{ "sellTokenBalance", "string" }, .{ "buyTokenBalance", "string" },
+};
+/// CoW Protocol writes ETH as an address of repeated e's.
+fn bought(a: A, token: Str, least: u256, to: Str) ![]const Item {
+    const coin = eq(token, "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee");
+    return a.dupe(Item, &.{.{ .kind = if (coin) .eth else .token, .token = if (coin) "" else token, .least = least, .most = least, .to = to }});
+}
+/// A CoW Protocol order. The settlement contract never takes more than the sell amount and never pays below its price.
+fn swapped(a: A, m: V) !?[]const Order {
+    // Other balances live inside the Balancer vault. That is a different promise, so do not read it as this one.
+    if (!eq(rpc.text(rpc.get(m, "sellTokenBalance")), "erc20") or !eq(rpc.text(rpc.get(m, "buyTokenBalance")), "erc20")) return null;
+    const kind = rpc.text(rpc.get(m, "kind"));
+    const parts = rpc.get(m, "partiallyFillable");
+    if ((!eq(kind, "sell") and !eq(kind, "buy")) or parts != .bool) return error.BadTypedData;
+    const pays = std.math.add(u256, try number(rpc.get(m, "sellAmount")), try number(rpc.get(m, "feeAmount"))) catch return error.BadTypedData;
+    const gets = try number(rpc.get(m, "buyAmount"));
+    const end = try number(rpc.get(m, "validTo"));
+    if (end > std.math.maxInt(u32)) return error.BadTypedData;
+    const buys = try sign.address(a, rpc.text(rpc.get(m, "buyToken")));
+    const to = try sign.address(a, rpc.text(rpc.get(m, "receiver")));
+    return try a.dupe(Order, &.{.{
+        .signer = "",
+        .gives = try a.dupe(Item, &.{.{ .kind = .token, .token = try sign.address(a, rpc.text(rpc.get(m, "sellToken"))), .least = pays, .most = pays }}),
+        // The zero address stands for the signer.
+        .gets = try bought(a, buys, gets, if (eq(to, none)) "" else to),
+        .start = 0,
+        .end = end,
+        .mover = relayer,
+        .swap = true,
+        .exact = eq(kind, "buy"),
+        .parts = parts.bool,
+    }});
+}
+/// CoW Swap sells ETH through a transaction that carries the order. Null for every other call.
+pub fn sells(a: A, to: Str, value: u256, data: Str) !?[]const Order {
+    if (!eq(to, flow) or data.len != 2 + 8 + 9 * 64) return null;
+    const bytes = try a.alloc(u8, data.len / 2 - 1);
+    _ = std.fmt.hexToBytes(bytes, data[2..]) catch return null;
+    if (!is(bytes, "createOrder((address,address,uint256,uint256,bytes32,uint256,uint32,bool,int64))")) return null;
+    const x = Abi{ .b = bytes[4..] };
+    const pays = std.math.add(u256, try x.word(2), try x.word(5)) catch return null;
+    const parts = try x.word(7);
+    // The contract refuses any other amount and an order that names nobody to pay.
+    if (pays != value or try x.word(2) == 0 or eq(try x.who(a, 1), none) or parts > 1) return null;
+    return try a.dupe(Order, &.{.{
+        .signer = "",
+        .gives = try a.dupe(Item, &.{.{ .kind = .eth, .token = "", .least = pays, .most = pays }}),
+        .gets = try bought(a, try x.who(a, 0), try x.word(3), try x.who(a, 1)),
+        .start = 0,
+        .end = try x.word(6),
+        .mover = flow,
+        .swap = true,
+        .parts = parts == 1,
+    }});
+}
+/// The orders in a signature request. Null when the message is not exactly an order that Field knows.
 pub fn typed(a: A, v: V) !?[]const Order {
     const domain = rpc.get(v, "domain");
     const types = rpc.get(v, "types");
-    const m = market(rpc.text(rpc.get(domain, "verifyingContract"))) orelse return null;
+    // Sites write this address with a checksum. Without a chain, no contract accepts the signature.
+    const checker = sign.address(a, rpc.text(rpc.get(domain, "verifyingContract"))) catch return null;
+    if (rpc.get(domain, "chainId") == .null) return null;
+    if (eq(checker, cow)) {
+        const known = eq(rpc.text(rpc.get(domain, "name")), "Gnosis Protocol") and eq(rpc.text(rpc.get(domain, "version")), "v2");
+        return if (known and eq(rpc.text(rpc.get(v, "primaryType")), "Order") and same(types, "Order", &swap_type)) swapped(a, rpc.get(v, "message")) else null;
+    }
+    const m = market(checker) orelse return null;
     const primary = rpc.text(rpc.get(v, "primaryType"));
     if (!eq(rpc.text(rpc.get(domain, "name")), "Seaport") or !eq(rpc.text(rpc.get(domain, "version")), m.version)) return null;
     if (!same(types, "OfferItem", &offer_type) or !same(types, "ConsiderationItem", &(offer_type ++ [_]Field{.{ "recipient", "address" }})) or !same(types, "OrderComponents", &order_type)) return null;

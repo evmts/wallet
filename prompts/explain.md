@@ -12,4 +12,4 @@ Decode every supported permission from published calldata and typed data. Reject
 
 Implement src/explain.zig in Zig 0.17.1. Compute selectors from their signatures. Treat every field in the request as hostile text. Keep addresses in full so that a person can compare them.
 
-A bulk signature whose orders name different signers has its own error. The address of OpenSea's zone has the name OpenSea.
+A bulk signature whose orders name different signers has its own error. The address of OpenSea's zone has the name OpenSea. A signed swap does not name its signer, so take the address that the site sends next to the message. Read an order that a transaction places only when that call is alone.

@@ -64,6 +64,9 @@ pub fn known(address: Str) ?Name {
     for (names) |n| if (eq(n.address, address)) return n;
     if (eq(address, order.conduit)) return .{ .address = order.conduit, .name = "OpenSea conduit" };
     if (eq(address, order.zone)) return .{ .address = order.zone, .name = "OpenSea" };
+    if (eq(address, order.cow)) return .{ .address = order.cow, .name = "CoW Swap" };
+    if (eq(address, order.relayer)) return .{ .address = order.relayer, .name = "CoW Swap's token mover" };
+    if (eq(address, order.flow)) return .{ .address = order.flow, .name = "CoW Swap" };
     if (order.market(address)) |n| return .{ .address = n.address, .name = n.name };
     for (trade.routers) |n| if (eq(n.address, address)) return .{ .address = n.address, .name = n.name };
     return null;
@@ -306,6 +309,8 @@ fn request(a: A, v: V, depth: u8) !Request {
         for (v.array.items[at + 1 ..]) |x| if (x != .null and !account(x)) {
             r.unread += 1;
         };
+        // A signed swap does not say who signs it. The address next to it does.
+        if (at == 1 and r.typed != null and r.typed.? == .order and r.from.len == 0) r.from = try sign.address(a, text(v.array.items[0]));
         return r;
     }
     if (v == .string) return request(a, rpc.parse(a, v.string) catch return error.NotARequest, depth + 1);
@@ -345,8 +350,13 @@ fn request(a: A, v: V, depth: u8) !Request {
     } else {
         try calls.append(a, try call(a, v));
     }
-    for (calls.items) |c| try read(a, &out, c);
     const from = get(v, "from");
+    // A batch can hold more than the order, so only a lone call is read as one.
+    if (calls.items.len == 1 and out.grants.items.len == 0 and out.unread == 0) {
+        const c = calls.items[0];
+        if (try order.sells(a, c.to, c.value, c.data)) |orders| return .{ .from = if (from == .null) "" else try sign.address(a, text(from)), .calls = calls.items, .checker = order.flow, .orders = orders };
+    }
+    for (calls.items) |c| try read(a, &out, c);
     var grants: std.ArrayList(Grant) = .empty;
     var replaced: std.ArrayList(Grant) = .empty;
     for (out.grants.items, 1..) |g, i| {

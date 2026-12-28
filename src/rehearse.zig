@@ -61,6 +61,8 @@ const Reply = struct { ok: bool, data: Str, logs: []const V };
 const Change = struct { token: Str, amount: u256, lost: bool, text: Str, item: bool = false };
 /// An allowance to read after the request ran: one that it asks for, or an earlier one that a trade relies on.
 const Check = struct { grant: ?usize, token: Str, spender: Str, permit2: bool, at: usize = 0 };
+/// What a market pays for a whole order, and what its rate for a small amount would give.
+const Quote = struct { pays: u256 = 0, rate: u256 = 0 };
 const Paid = struct { token: Str, to: Str, amount: u256 = 0, at: usize = 0 };
 const Fund = struct { address: Str, balance: ?u256 = null, slot: Str = "", value: u256 = 0 };
 
@@ -180,6 +182,8 @@ const Run = struct {
     paid: std.ArrayList(Paid) = .empty,
     /// The address that a request pays, taken to be the reader's own.
     assumed: Str = "",
+    /// What Uniswap pays for each signed order, in the same order.
+    quotes: []const Quote = &.{},
     /// The known name that a bought token borrows.
     posed: Str = "",
     /// The router took less than its own minimum, or a call sends part of the result on.
@@ -1100,8 +1104,22 @@ const Run = struct {
     const Side_ = struct { item: order.Item };
     const Read = struct { bad: bool = false, blind: bool = false, headline: Str };
     /// A signed order waits for anybody. The marketplace enforces the terms, so the terms decide what it is.
-    fn offer(r: *Run, o: order.Order, solo: bool) !Read {
+    fn offer(r: *Run, given: order.Order, solo: bool, ran: bool, market: Quote) !Read {
         const a = r.a;
+        var o = given;
+        if (o.signer.len == 0) {
+            o.signer = if (r.req.from.len > 0) r.req.from else if (ran and r.practice == null) r.owner else "";
+            // The message names one address and nobody says whose it is.
+            if (o.signer.len == 0 and o.gets[0].to.len > 0) {
+                r.assumed = o.gets[0].to;
+                o.signer = r.assumed;
+            }
+            if (o.gets[0].to.len == 0) {
+                const own_ = try a.dupe(order.Item, o.gets);
+                own_[0].to = o.signer;
+                o.gets = own_;
+            }
+        }
         var gives: Str = "";
         var goods = false;
         var open = false;
@@ -1146,9 +1164,10 @@ const Run = struct {
                 try r.warnings.append(a, r.print("{s} of the price goes to {s}, not to you.", .{ r.share(x.item.most, price), x.item.to }));
             }
         }
-        const who = if (buyer.len > 0) r.name(buyer) else if (o.zone.len > 0) r.print("Anyone that {s} approves", .{r.name(o.zone)}) else "Anyone";
-        try r.stays.append(a, r.print("{s} can accept this{s}. You are not asked again", .{ who, end }));
-        if (gets.len > 0 and solo) try r.stays.append(a, r.print("You then receive {s}{s}", .{ if (falls) "at least " else "", gets }));
+        const who = if (o.swap) "CoW Swap" else if (buyer.len > 0) r.name(buyer) else if (o.zone.len > 0) r.print("Anyone that {s} approves", .{r.name(o.zone)}) else "Anyone";
+        try r.stays.append(a, r.print("{s} can {s} this{s}. You are not asked again", .{ who, if (o.swap) "fill" else "accept", end }));
+        if (o.parts) try r.stays.append(a, "It can be filled in parts, each at this price or better");
+        if (gets.len > 0 and solo) try r.stays.append(a, r.print("You then receive {s}{s}", .{ if (falls or (o.swap and !o.exact)) "at least " else "", gets }));
         try r.stays.appendSlice(a, fees.items);
         if (far(o.end)) try r.stays.append(a, "It has no end date");
         // Without a run there is no clock, so the start is always worth stating.
@@ -1158,6 +1177,10 @@ const Run = struct {
         for (own) |x| for (r.tokens.items) |t| if (eq(t.address, x.item.token) and t.poses.len > 0) {
             bad = true;
         };
+        if (o.swap and !eq(o.gets[0].to, o.signer)) {
+            try r.warnings.append(a, r.print("At least {s} goes to {s}, not to you.", .{ r.thing(o.gets[0], o.gets[0].least), o.gets[0].to }));
+            return .{ .bad = true, .headline = r.print("Swaps {s}, but somebody else gets the result", .{gives}) };
+        }
         if (gets.len == 0) {
             try r.warnings.append(a, r.print("You receive nothing for {s}. Do not sign this unless it is a gift.", .{gives}));
             return .{ .bad = true, .headline = r.print("Gives away {s} for nothing", .{gives}) };
@@ -1167,18 +1190,104 @@ const Run = struct {
             bad = true;
         }
         if (blind) try r.warnings.append(a, "The buyer picks the item from a list that Field cannot read. They will pick your most valuable one on it.");
-        const verb = if (goods) "Sells" else "Offers";
-        return .{ .bad = bad, .blind = blind, .headline = r.print("{s} {s} for {s}{s}{s}", .{ verb, gives, if (falls) "at least " else "", gets, if (solo) end else "" }) };
+        var poor = false;
+        if (!goods and own.len == 1 and !own[0].item.unique()) if (market.pays > 0) {
+            // A small amount barely moves a pool. When the whole order would, the pool is too small to price it.
+            const thin = market.rate > 0 and market.pays < market.rate - market.rate / 5;
+            const now = if (thin) market.rate else market.pays;
+            const least = own[0].item.least;
+            const better = least >= now;
+            poor = least < now - now / 5;
+            bad = bad or poor;
+            try r.now.append(a, r.print("{s} about {s}{s}. This order {s}", .{ if (thin) "Uniswap holds too little for this order. At its rate for a small amount, the same tokens give" else "Uniswap pays", r.show(own[0].item.token, now), if (thin) "" else " for the same tokens right now", if (least == now) "asks for the same" else if (better) "asks for more" else r.print("accepts {s} less", .{r.share(now - least, now)}) }));
+            if (r.limits.items.len == 0) try r.limits.append(a, "The price comes from Uniswap v2 and v3. Other markets can pay more");
+            if (poor) try r.warnings.append(a, r.print("{s} is far below what Uniswap pays now. Whoever fills the order can keep the difference.", .{gets}));
+        } else if (ran) try r.limits.append(a, "Field has no price to compare this order with. Compare the amounts yourself");
+        const verb = if (o.swap) "Swaps" else if (goods) "Sells" else "Offers";
+        const line = if (o.exact) r.print("Buys {s} for at most {s}{s}", .{ gets, gives, if (solo) end else "" }) else r.print("{s} {s} for {s}{s}{s}", .{ verb, gives, if (falls or o.swap) "at least " else "", gets, if (solo) end else "" });
+        if (r.assumed.len > 0 and !poor) {
+            try r.warnings.append(a, r.print("The result goes to {s}. Field took this to be your address. If it is not, do not confirm.", .{r.assumed}));
+            return .{ .bad = true, .headline = r.print("{s}. Check that {s} is your address", .{ line, r.name(r.assumed) }) };
+        }
+        return .{ .bad = bad, .blind = blind, .headline = if (poor) r.print("{s}, far below the price now", .{line}) else line };
+    }
+    fn places(r: *Run, c: anytype) !bool {
+        var s = Sim{ .a = r.a };
+        try s.block(0, if (r.lend) &.{.{ .address = r.owner, .balance = std.math.maxInt(u128) }} else &.{});
+        try r.ask(&s);
+        const got = (try s.run(c))[0];
+        r.block = got.number;
+        r.time = got.time;
+        return got.calls[0].ok;
+    }
+    /// What Uniswap pays for the tokens of each order at this moment. The best of the direct pools and one step
+    /// through WETH. A pool that does not exist refuses, and a refusal is no price.
+    fn quote(r: *Run, c: anytype) ![]const Quote {
+        const a = r.a;
+        const tiers = [_]u256{ 100, 500, 3000, 10000 };
+        const out = try a.alloc(Quote, @min(r.req.orders.len, 8));
+        const from = try a.alloc(usize, out.len + 1);
+        var s = Sim{ .a = a };
+        try s.block(0, &.{});
+        for (out, from[0..out.len], r.req.orders[0..out.len]) |*q, *at, o| {
+            q.* = .{};
+            at.* = s.calls;
+            if (o.gives.len != 1 or o.gives[0].unique() or o.gets.len == 0 or o.gets[0].unique()) continue;
+            const weth = int(sign.weth);
+            const sells = if (o.gives[0].token.len == 0) weth else int(o.gives[0].token);
+            const buys = if (o.gets[0].token.len == 0) weth else int(o.gets[0].token);
+            const whole = o.gives[0].most;
+            if (sells == buys) {
+                q.* = .{ .pays = whole };
+                continue;
+            }
+            // Ask for the whole order and for a thousandth of it.
+            for ([_]u256{ whole, whole / small }) |amount| {
+                const quoter = "0x61ffe014ba17989e743c5f6cb21bf9697530b21e";
+                for (tiers) |fee| try s.call(r.owner, quoter, 0, try encode(a, "quoteExactInputSingle((address,address,uint256,uint24,uint160))", &.{ sells, buys, amount, fee, 0 }));
+                const router = "0x7a250d5630b4cf539739df2c5dacb4c659f2488d";
+                try s.call(r.owner, router, 0, try encode(a, "getAmountsOut(uint256,address[])", &.{ amount, 64, 2, sells, buys }));
+                if (sells == weth or buys == weth) continue;
+                try s.call(r.owner, router, 0, try encode(a, "getAmountsOut(uint256,address[])", &.{ amount, 64, 3, sells, weth, buys }));
+                for (tiers) |one| for (tiers) |two| {
+                    // token, fee, WETH, fee, token: 66 packed bytes.
+                    const path = r.print("{x:0>40}{x:0>6}{x:0>40}{x:0>6}{x:0>40}", .{ sells, one, weth, two, buys });
+                    try s.call(r.owner, quoter, 0, r.print("0x{s}{x:0>64}{x:0>64}{x:0>64}{s:0<192}", .{ &ex.selector("quoteExactInput(bytes,uint256)"), @as(u256, 64), amount, @as(u256, 66), path }));
+                };
+            }
+        }
+        from[out.len] = s.calls;
+        if (s.calls == 0) return out;
+        const got = (try s.run(c))[0];
+        for (out, from[0..out.len], from[1..]) |*q, first, end| {
+            const half = (end - first) / 2;
+            for (got.calls[first..][0..half], got.calls[first + half ..][0..half], 0..) |x, y, n| {
+                const paid = arrives(x, n) orelse continue;
+                // The rate comes from the pool that pays the most for the whole order. A forgotten pool can have any rate.
+                if (paid > q.pays) q.* = .{ .pays = paid, .rate = (arrives(y, n) orelse 0) *| small };
+            }
+        }
+        return out;
+    }
+    const small = 1000;
+    /// The router lists every amount along the path, and the last one arrives. The quoter puts it first.
+    fn arrives(x: Reply, n: usize) ?u256 {
+        if (n != 4 and n != 5) return uintOf(x);
+        if (!x.ok or x.data.len < 2 + 64 * 4) return null;
+        return std.fmt.parseInt(u256, x.data[x.data.len - 64 ..], 16) catch null;
     }
     fn offers(r: *Run, ran: bool) !Report {
         const a = r.a;
         const all = r.req.orders;
         var worst: ?Read = null;
         const out = try a.alloc(Offer, all.len);
+        r.now.clearRetainingCapacity();
+        const placed = r.req.calls.len > 0;
+        try r.now.append(a, if (placed) r.print("You send {s} to {s}", .{ r.show("", r.req.calls[0].value), r.name(r.req.checker) }) else "Nothing happens on Ethereum yet. The signature leaves your wallet");
         var blind = false;
         for (all, out, 1..) |o, *x, n| {
             const from = r.stays.items.len;
-            const one = try r.offer(o, all.len == 1);
+            const one = try r.offer(o, all.len == 1, ran, if (n <= r.quotes.len) r.quotes[n - 1] else .{});
             blind = blind or one.blind;
             if (worst == null or (one.bad and !worst.?.bad) or (one.blind and !worst.?.bad and !worst.?.blind)) worst = one;
             // One signature agrees to every order, so every order gets its own line.
@@ -1189,9 +1298,8 @@ const Run = struct {
             x.* = .{ .gives = try r.things(o.gives), .gets = try r.things(o.gets), .start = std.math.cast(u64, o.start) orelse std.math.maxInt(u64), .end = std.math.cast(u64, o.end) orelse std.math.maxInt(u64), .mover = o.mover };
         }
         const first = worst.?;
-        r.now.clearRetainingCapacity();
-        try r.now.append(a, "Nothing happens on Ethereum yet. The signature leaves your wallet");
-        try r.ends.append(a, "To end it sooner, cancel the order on Ethereum. That costs a network fee");
+        if (placed) try r.ends.append(a, "After the end date, the contract returns unfilled ETH to you. Anybody can trigger that");
+        try r.ends.append(a, if (all[0].swap and !placed) "To end it sooner, cancel the order on the site. That is free, but only a cancellation on Ethereum is certain" else "To end it sooner, cancel the order on Ethereum. That costs a network fee");
         if (all[0].gives.len > 0 and all[0].gives[0].unique()) try r.ends.append(a, "Moving the item away only pauses the order. It works again if the item comes back");
         try r.party("App", r.req.checker);
         for (all) |o| {
@@ -1201,8 +1309,11 @@ const Run = struct {
             for (o.gets) |i| if (i.token.len > 0) try r.party("Token", i.token);
             for (o.gets) |i| if (!eq(i.to, o.signer)) try r.party("Pays", i.to);
         }
-        try r.limits.append(a, "The marketplace contract enforces these terms exactly. Field read them and did not accept the order in a run");
-        try r.limits.append(a, "Field does not know what an item is worth. Compare the price with recent sales");
+        try r.limits.append(a, "The contract enforces these terms exactly. Field read them and did not fill the order in a run");
+        for (all) |o| if (o.gives.len > 0 and o.gives[0].unique()) {
+            try r.limits.append(a, "Field does not know what an item is worth. Compare the price with recent sales");
+            break;
+        };
         return .{
             .headline = if (all.len == 1) first.headline else r.print("{s}, and signs {d} more order{s}", .{ first.headline, all.len - 1, if (all.len == 2) "" else "s" }),
             .risk = if (first.bad) .bad_trade else if (blind) .unclear else .limited,
@@ -1786,7 +1897,15 @@ fn rehearse(a: A, c: anytype, given: ex.Request, owner: Str, practice: ?sign.Pra
         for (t.fees) |f| if (f.token.len > 0) try r.learn(c, f.token);
     }
     for (req.orders) |o| for ([_][]const order.Item{ o.gives, o.gets }) |list| for (list) |i| if (i.token.len > 0) try r.learn(c, i.token);
-    if (req.orders.len > 0) return r.finish("", true);
+    if (req.orders.len > 0) {
+        // An order that a transaction places must be accepted by its contract first.
+        const placed = req.calls.len == 0 or try r.places(c);
+        if (placed) {
+            r.quotes = r.quote(c) catch &.{};
+            return r.finish("", true);
+        }
+        r.req.orders = &.{};
+    }
     r.resign() catch |e| switch (e) {
         error.NoSeparator => try r.limits.append(a, "Field could not replace the signature in this request with one from the practice wallet. Rehearse with your own address"),
         else => return e,

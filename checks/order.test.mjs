@@ -3,6 +3,7 @@
 import { test, before } from "node:test"
 import assert from "node:assert/strict"
 import { execFile } from "node:child_process"
+import { createServer } from "node:http"
 import { mkdirSync, mkdtempSync } from "node:fs"
 import { join, resolve } from "node:path"
 
@@ -120,6 +121,17 @@ test("one bad order in a bulk signature decides the result", async () => {
   assert.equal(report.orders.length, 3)
 })
 
+test("sites write contract addresses with a checksum", async () => {
+  // Chain data is lowercase, but a site sends the mixed-case form.
+  const sale = sign(order([ape()], [eth(me, ETHER)]), { domain: { verifyingContract: "0x0000000000000068F116a894984e2DB1123eB395" } })
+  assert.equal((await read(sale)).code, 0)
+  assert.equal((await read(swap({}, { domain: { verifyingContract: "0x9008D19f58AAbD9eD0D60971565AA8510560ab41" } }))).code, 0)
+  const flow = { ...sellEth(), to: "0xbA3cB449bD2B4ADddBc894D8697F5170800EAdeC" }
+  assert.equal((await read(JSON.stringify(flow))).code, 0)
+  // The contracts include the chain in what they check. A message without it is not their order.
+  for (const domain of [{ chainId: undefined }]) for (const request of [sign(order([ape()], [eth(me, ETHER)]), { domain }), swap({}, { domain })]) assert.equal((await read(request)).code, 4)
+})
+
 test("a message that only looks like an order is not read as one", async () => {
   const good = order([ape()], [eth(me, ETHER)])
   const swapped = [...types.OrderComponents]; [swapped[0], swapped[1]] = [swapped[1], swapped[0]]
@@ -145,6 +157,7 @@ test("a purchase states the item, the full price and who receives it", async () 
   assert.equal((await read(buy(bid))).code, 4)
   // A resolver that points outside the order is damaged data.
   assert.notEqual((await read(buy(bid, { resolvers: [[0, 1, 9, 42]] }))).code, 0)
+  assert.notEqual((await read(buy(bid, { resolvers: [[0, 1, 0, 42], [0, 1, 9, 42]] }))).code, 0)
 })
 
 test("a cancellation counts its orders and never hides a second signer", async () => {
@@ -220,6 +233,124 @@ test("a cart states its total and that a missing item is skipped", async () => {
   says(sold.report.now, /You get 1 WETH for 0x111111…1111 #42, or keep it/)
   says(sold.report.now, /You get 2 WETH for 0x111111…1111 #43, or keep it/)
   assert.notEqual((await read(shop([bid(ETHER)], { resolvers: [[1, 1, 0, 43]] }))).code, 0)
+})
+
+// A signed swap. The published CoW Protocol types name no signer, so the site sends the address next to the message.
+const COW = "0x9008d19f58aabd9ed0d60971565aa8510560ab41"
+const USDC = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
+const swapTypes = { EIP712Domain: types.EIP712Domain, Order: fields("address sellToken,address buyToken,address receiver,uint256 sellAmount,uint256 buyAmount,uint32 validTo,bytes32 appData,uint256 feeAmount,string kind,bool partiallyFillable,string sellTokenBalance,string buyTokenBalance") }
+const swap = (more = {}, { from = me, order = swapTypes.Order, domain = {} } = {}) => {
+  const typed = JSON.stringify({ domain: { name: "Gnosis Protocol", version: "v2", chainId: 1, verifyingContract: COW, ...domain }, types: { ...swapTypes, Order: order }, primaryType: "Order", message: { sellToken: WETH, buyToken: USDC, receiver: ZERO, sellAmount: String(ETHER), buyAmount: "2900000000", validTo: 1802592000, appData: "0x" + "0".repeat(64), feeAmount: "0", kind: "sell", partiallyFillable: false, sellTokenBalance: "erc20", buyTokenBalance: "erc20", ...more } })
+  return from ? JSON.stringify({ method: "eth_signTypedData_v4", params: [from, typed] }) : typed
+}
+
+test("a signed swap states its minimum, its end and who can take the tokens", async () => {
+  const { report, code } = await read(swap())
+  assert.equal(code, 0, report.headline)
+  assert.equal(report.headline, "Swaps 1 WETH for at least 2,900 USDC until 2027-02-14")
+  says(report.stays, /^CoW Swap can fill this until 2027-02-14\. You are not asked again/)
+  says(report.stays, /^You then receive at least 2,900 USDC/)
+  says(report.ends, /cancel the order on the site\. That is free, but only a cancellation on Ethereum is certain/)
+  assert(report.parties.some((p) => p.role === "Moves" && p.address === "0xc92e8bdf79f0507f65a392b0ab4667716bfe0110"))
+  // An older order also pays a fixed fee from the same token.
+  assert.match((await read(swap({ feeAmount: String(ETHER / 10n) }))).report.headline, /^Swaps 1\.1 WETH/)
+  assert.match((await read(swap({ buyToken: "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", sellToken: USDC, sellAmount: "3000000000", buyAmount: String(ETHER) }))).report.headline, /^Swaps 3,000 USDC for at least 1 ETH/)
+  says((await read(swap({ partiallyFillable: true }))).report.stays, /can be filled in parts/)
+  // A buy order fixes what arrives and limits what leaves.
+  const exact = await read(swap({ kind: "buy" }))
+  assert.equal(exact.report.headline, "Buys 2,900 USDC for at most 1 WETH until 2027-02-14")
+  says(exact.report.stays, /^You then receive 2,900 USDC/)
+})
+
+test("a signed swap that pays somebody else is called out", async () => {
+  assert.equal((await read(swap({ receiver: me }))).code, 0)
+  const theirs = await read(swap({ receiver: thief }))
+  assert.equal(theirs.code, 5)
+  assert.equal(theirs.report.headline, "Swaps 1 WETH, but somebody else gets the result")
+  says(theirs.report.warnings, /^At least 2,900 USDC goes to 0x3333333333333333333333333333333333333333, not to you/)
+  // Without an address next to the message, nobody can tell whose address it names.
+  const alone = await read(swap({ receiver: thief }, { from: "" }))
+  assert.equal(alone.code, 5)
+  assert.match(alone.report.headline, /Check that 0x333333…3333 is your address/)
+  assert.equal((await read(swap({}, { from: "" }))).code, 0)
+})
+
+test("a message that only looks like a signed swap is not read as one", async () => {
+  const moved = [...swapTypes.Order]; [moved[3], moved[4]] = [moved[4], moved[3]]
+  for (const [more, options] of [[{}, { domain: { version: "v3" } }], [{}, { domain: { verifyingContract: thief } }], [{}, { order: moved }], [{ buyTokenBalance: "internal" }], [{ sellTokenBalance: "external" }]]) assert.equal((await read(swap(more, options))).code, 4, JSON.stringify([more, options?.domain]))
+  for (const more of [{ kind: "give" }, { sellAmount: "-1" }, { validTo: "x" }, { validTo: 2 ** 32 }]) assert.equal((await read(swap(more))).code, 2, JSON.stringify(more))
+})
+
+// A local endpoint with one Uniswap pool. `rate` is what it pays for one WETH, in USDC.
+const priced = async (t, request, rate, depth = 0n, refuses = false) => {
+  const text = (s) => "0x" + word(32) + word(s.length) + Buffer.from(s).toString("hex").padEnd(64, "0")
+  const reply = ({ to, data }) => {
+    if (to === FLOW) return refuses ? undefined : "0x" + word(1)
+    if (data.startsWith("0x70a08231")) return "0x" + word(0)
+    if (data.startsWith("0x313ce567")) return "0x" + word(to === USDC ? 6 : 18)
+    if (data.startsWith("0x95d89b41") || data.startsWith("0x06fdde03")) return text(to === USDC ? "USDC" : "WETH")
+    if (data.startsWith("0x18160ddd")) return "0x" + word(10n ** 30n)
+    // The fee tier of 0.05% has the only pool. The others refuse, as empty ones do.
+    if (data.startsWith("0xc6a5026a") && rate && BigInt("0x" + data.slice(10 + 192, 10 + 256)) === 500n) {
+      const sold = BigInt("0x" + data.slice(10 + 128, 10 + 192))
+      return "0x" + word((depth ? sold * depth / (depth + sold) : sold) * BigInt(rate) / 10n ** 12n) + word(0).repeat(3)
+    }
+  }
+  const server = createServer(async (req, res) => {
+    let body = ""; for await (const part of req) body += part
+    const { id, method, params } = JSON.parse(body)
+    const result = method === "eth_chainId" ? "0x1" : method === "eth_getCode" ? "0x6000" : params[0].blockStateCalls.map((b, i) => ({ number: "0x" + (100 + i).toString(16), timestamp: "0x6b500000", calls: b.calls.map((x) => { const data = reply(x); return { status: data ? "0x1" : "0x0", returnData: data ?? "0x", gasUsed: "0x1", logs: [] } }) }))
+    res.setHeader("Content-Type", "application/json"); res.end(JSON.stringify({ jsonrpc: "2.0", id, result }))
+  })
+  await new Promise((ok) => server.listen(0, "127.0.0.1", ok)); t.after(() => server.close())
+  const run = await new Promise((ok) => execFile(bin, ["--json", request], { timeout: 30_000, env: { PATH: process.env.PATH, FIELD_EXECUTION: "http://127.0.0.1:" + server.address().port, NO_PROXY: "127.0.0.1", no_proxy: "127.0.0.1" } }, (e, stdout) => ok({ code: e ? e.code ?? e.signal : 0, stdout })))
+  return { code: run.code, report: JSON.parse(run.stdout).report }
+}
+
+test("the minimum of a signed swap is compared with the price now", async (t) => {
+  const fair = await priced(t, swap(), 3000)
+  assert.equal(fair.code, 0, JSON.stringify(fair.report))
+  says(fair.report.now, /^Uniswap pays about 3,000 USDC for the same tokens right now\. This order accepts 3\.3% less/)
+  const above = await priced(t, swap(), 2800)
+  assert.equal(above.code, 0)
+  says(above.report.now, /^Uniswap pays about 2,800 USDC for the same tokens right now\. This order asks for more/)
+  const poor = await priced(t, swap({ buyAmount: "1" }), 3000)
+  assert.equal(poor.code, 5)
+  assert.match(poor.report.headline, /, far below the price now$/)
+  // A pool that is too small for the order says little about it. Its rate for a small amount says more.
+  const thin = await priced(t, swap({ buyAmount: "1500000000" }), 3000, ETHER / 2n)
+  assert.equal(thin.code, 5)
+  says(thin.report.now, /^Uniswap holds too little for this order\. At its rate for a small amount, the same tokens give about 2,99\d\.?\d* USDC\. This order accepts 49\.\d% less/)
+  // The same check covers tokens offered on a marketplace.
+  assert.equal((await priced(t, sign(order([it(1, WETH, 0n, ETHER)], [{ ...it(1, USDC, 0n, 1n), recipient: me }])), 3000)).code, 5)
+  // No pool means no comparison. Field says so instead of calling the price fine.
+  const none = await priced(t, swap(), 0)
+  says(none.report.limits, /has no price to compare this order with/)
+})
+
+// Selling ETH takes a transaction. The nine words are the published `createOrder` arguments of CoW Swap's ETH contract.
+const FLOW = "0xba3cb449bd2b4adddbc894d8697f5170800eadec"
+const sellEth = ({ value = ETHER, sell = ETHER, to = me, min = 2900000000n, fee = 0n, extra = "", token = USDC } = {}) => ({ from: me, to: FLOW, value: "0x" + value.toString(16), data: "0x322bba21" + [token, to, sell, min, 0, fee, 1802592000, 0, 0].map(word).join("") + extra })
+
+test("an order that sells ETH states its minimum and how the ETH comes back", async (t) => {
+  const { report, code } = await read(JSON.stringify(sellEth()))
+  assert.equal(code, 0, report.headline)
+  assert.equal(report.headline, "Swaps 1 ETH for at least 2,900 USDC until 2027-02-14")
+  says(report.now, /^You send 1 ETH to CoW Swap/)
+  says(report.ends, /returns unfilled ETH/)
+  assert(!report.now.some((x) => /signature/.test(x)), "a transaction is not a signature")
+  assert.equal((await read(JSON.stringify(sellEth({ to: thief })))).code, 5)
+  assert.match((await read(JSON.stringify(sellEth({ token: "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", min: ETHER / 2n })))).report.headline, /^Swaps 1 ETH for at least 0\.5 ETH/)
+  // The contract refuses any other amount of ETH, and a batch can hold more than the order.
+  assert.equal((await read(JSON.stringify(sellEth({ value: 2n * ETHER })))).code, 4)
+  assert.equal((await read(JSON.stringify(sellEth({ extra: word(1) })))).code, 4)
+  assert.equal((await read(JSON.stringify({ from: me, calls: [sellEth(), sellEth()] }))).code, 4)
+  // The run shows whether the contract takes the order now.
+  assert.equal((await priced(t, JSON.stringify(sellEth()), 3000)).code, 0)
+  assert.equal((await priced(t, JSON.stringify(sellEth({ min: 1n })), 3000)).code, 5)
+  const refused = await priced(t, JSON.stringify(sellEth()), 3000, 0n, true)
+  assert.equal(refused.code, 4)
+  assert.match(refused.report.headline, /failed/)
 })
 
 test("damaged order data is never read as fine", async () => {
