@@ -138,3 +138,16 @@ The [Smithers Cloud workflow](.smithers/workflows/ci.ts) requests Linux checks o
 [The Mac mini runner](checks/mini.sh) polls only trusted main under launchd. Install the script outside the checkout with Zig under `~/.local/share/field-ci/zig-aarch64-macos-0.17.1`. It uses a fresh job directory and a separate home. Main writers can run code on this host. Do not point it at untrusted branches. Logs and `usage.jsonl` stay in the runner directory.
 
 The Mac mini runs native checks on our own hardware. Its receipts record elapsed time and $0 billed. Only Linux runs receive a [cost estimate](checks/meter.mjs), prorated at $0.30/hour. Earlier receipts retain their historical estimates. This runner never submits a payment.
+
+## Tested behavior
+
+The [replay tests](checks/factory.test.mjs) compare generated Zig files with the committed modules. Changing only the title regenerates one module and reuses the other 30. The [seed tests](checks/cache-format.test.mjs) reject a mismatched format or factory version.
+
+Run the linked tests from the repository root after installing dependencies.
+
+```sh
+bun run compile
+node --test --test-concurrency=1 checks/cache-format.test.mjs checks/factory.test.mjs
+```
+
+If you change a linked test, update this page in the same change. [How Smithers checks the links](https://github.com/smithersai/action/blob/2c1ef951d3fdb397325333f7c3a26429e5a315af/docs/impact.md)

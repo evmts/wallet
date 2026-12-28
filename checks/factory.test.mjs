@@ -1,19 +1,27 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { readFileSync, mkdtempSync, writeFileSync } from "node:fs"
+import { readFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { execFileSync } from "node:child_process"
 import { render } from "../factory/product.mjs"
 import { estimate } from "./meter.mjs"
 import spec from "../products/default.json" with {type:"json"}
 
-test("offline replay reproduces every checked-in Zig module", () => {
-  const base = mkdtempSync(".vibe/check-")
+function workspace(t) {
+  const base = mkdtempSync(join(tmpdir(), "wallet-replay-"))
+  t.after(() => rmSync(base, { recursive: true, force: true }))
+  return base
+}
+
+test("offline replay reproduces every checked-in Zig module", (t) => {
+  const base = workspace(t)
   execFileSync(process.execPath, ["factory.mjs","build","--out",base+"/run"])
   for (const path of [...Object.values(spec.files),"src/product.zig"])
     assert.equal(readFileSync(path,"utf8"),readFileSync(base+"/run/workspace/"+path,"utf8"),path)
 })
-test("changing the spec regenerates only the product module", () => {
-  const base = mkdtempSync(".vibe/check-")
+test("changing the spec regenerates only the product module", (t) => {
+  const base = workspace(t)
   const variant = structuredClone(spec)
   variant.settings.title = "Bloom"
   writeFileSync(base+"/spec.json", JSON.stringify(variant))

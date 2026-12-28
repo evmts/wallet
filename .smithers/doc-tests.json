@@ -1,0 +1,6 @@
+{
+  "README.md": [
+    "checks/cache-format.test.mjs",
+    "checks/factory.test.mjs"
+  ]
+}
