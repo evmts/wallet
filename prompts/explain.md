@@ -2,7 +2,7 @@
 
 Turn a pasted wallet request into facts about what happens now and what permission stays afterwards. This module reads bytes. It never uses the network, a key or storage.
 
-Accept a transaction object, an `eth_sendTransaction`, `wallet_sendCalls` or `eth_signTypedData_v4` request, and EIP-712 typed data. Recognize ERC-20 approvals and transfers, collection approvals, Permit2, ERC-2612 and DAI permits and EIP-7702 delegations. Let the trade module read swaps on routers that it knows. Report anything else as unread. Never guess.
+Accept a transaction object, an `eth_sendTransaction`, `wallet_sendCalls` or `eth_signTypedData_v4` request, and EIP-712 typed data. Recognize ERC-20 approvals and transfers, collection approvals, Permit2, ERC-2612 and DAI permits and EIP-7702 delegations. Let the trade module read swaps on routers that it knows, and the order module read marketplace orders. Report anything else as unread. Never guess. When a later call replaces an approval, keep the last one and list the earlier one apart.
 
 ## Tests first
 
@@ -11,3 +11,5 @@ Decode every supported permission from published calldata and typed data. Reject
 ## Implementation
 
 Implement src/explain.zig in Zig 0.17.1. Compute selectors from their signatures. Treat every field in the request as hostile text. Keep addresses in full so that a person can compare them.
+
+A bulk signature whose orders name different signers has its own error. The address of OpenSea's zone has the name OpenSea. A signed swap does not name its signer, so take the address that the site sends next to the message. Read an order that a transaction places only when that call is alone.

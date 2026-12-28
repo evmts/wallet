@@ -1,0 +1,5 @@
+# Order
+
+Read what a marketplace order gives away and what it must bring. This module reads bytes and signed messages. It never uses the network, a key or storage.
+
+Recognize Seaport 1.5 and 1.6 by address, name and version. Read a signed order or a bulk tree of orders, a call that accepts one order, a cart that accepts many, and a call that cancels orders. Seaport hashes the exact types, so a message whose types differ in any way is not an order. Return nothing for it.

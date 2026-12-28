@@ -11,9 +11,10 @@ const eq = rpc.eq;
 const max = std.math.maxInt(u256);
 
 /// An empty token is ETH. A null token is one that the router picks from a pool address.
-pub const Pay = struct { token: Str, most: u256 };
+/// An item number means one collectible and not an amount of money.
+pub const Pay = struct { token: Str, most: u256, id: ?u256 = null };
 /// An empty recipient is the sender.
-pub const Gain = struct { token: ?Str, least: ?u256, to: Str = "" };
+pub const Gain = struct { token: ?Str, least: ?u256, to: Str = "", id: ?u256 = null };
 pub const Fee = struct { token: Str, to: Str, millionths: u32 };
 /// A Permit2 signature inside the calldata. The offsets let a practice wallet sign it again.
 pub const Permit = struct { token: Str, spender: Str, amount: u256, expires: u64, deadline: u256, nonce_at: usize, sig_at: usize, sig_len: usize };
@@ -28,6 +29,10 @@ pub const Terms = struct {
     /// The contract takes the sender's own balance and needs no approval.
     own: bool = false,
     deadline: u256 = 0,
+    /// One side is a collectible and not an amount of money.
+    goods: bool = false,
+    /// The call skips this trade when it is no longer possible. Then it costs nothing.
+    maybe: bool = false,
     /// Parts of a known router's request that this module does not model.
     unread: u32 = 0,
 };
@@ -54,34 +59,34 @@ pub const routers = [_]Router{
 };
 
 /// ABI words and offsets over a slice of the original bytes.
-const Abi = struct {
+pub const Abi = struct {
     b: []const u8,
-    fn word(s: Abi, n: usize) E!u256 {
+    pub fn word(s: Abi, n: usize) E!u256 {
         if (n >= s.b.len / 32) return error.BadCalldata;
         return std.mem.readInt(u256, s.b[n * 32 ..][0..32], .big);
     }
-    fn small(s: Abi, n: usize) E!usize {
+    pub fn small(s: Abi, n: usize) E!usize {
         const v = try s.word(n);
         return if (v > s.b.len) error.BadCalldata else @intCast(v);
     }
     /// What the offset in word n points to.
-    fn at(s: Abi, n: usize) E!Abi {
+    pub fn at(s: Abi, n: usize) E!Abi {
         return .{ .b = s.b[try s.small(n)..] };
     }
-    fn bytes(s: Abi, n: usize) E!Abi {
+    pub fn bytes(s: Abi, n: usize) E!Abi {
         const x = try s.at(n);
         const len = try x.small(0);
         if (len > x.b.len - 32) return error.BadCalldata;
         return .{ .b = x.b[32..][0..len] };
     }
     /// The elements of a dynamic array and how many there are.
-    fn array(s: Abi, n: usize) E!struct { Abi, usize } {
+    pub fn array(s: Abi, n: usize) E!struct { Abi, usize } {
         const x = try s.at(n);
         const len = try x.small(0);
         if (len > 64) return error.BadCalldata;
         return .{ .{ .b = x.b[32..] }, len };
     }
-    fn who(s: Abi, a: A, n: usize) E!Str {
+    pub fn who(s: Abi, a: A, n: usize) E!Str {
         const v = try s.word(n);
         if (v >> 160 != 0) return error.BadCalldata;
         return address(a, v);

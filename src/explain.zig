@@ -3,6 +3,7 @@ const std = @import("std");
 const rpc = @import("rpc.zig");
 const sign = @import("sign.zig");
 const trade = @import("trade.zig");
+const order = @import("order.zig");
 const A = std.mem.Allocator;
 const Str = []const u8;
 const V = std.json.Value;
@@ -57,11 +58,16 @@ pub const names = [_]Name{
     .{ .address = "0x2260fac5e5542a773aa44fbcfedf7c193bc2c599", .name = "WBTC", .token = true, .decimals = 8 },
     .{ .address = "0xae7ab96520de3a18e5e111b5eaab095312d7fe84", .name = "stETH", .token = true },
     .{ .address = permit2, .name = "Permit2" },
-    .{ .address = "0x1e0049783f008a0085193e00003d00cd54003c71", .name = "OpenSea conduit" },
     .{ .address = "0x87870bca3f3fd6335c3f4ce8392d69350b4fa4e2", .name = "Aave V3 Pool" },
 };
 pub fn known(address: Str) ?Name {
     for (names) |n| if (eq(n.address, address)) return n;
+    if (eq(address, order.conduit)) return .{ .address = order.conduit, .name = "OpenSea conduit" };
+    if (eq(address, order.zone)) return .{ .address = order.zone, .name = "OpenSea" };
+    if (eq(address, order.cow)) return .{ .address = order.cow, .name = "CoW Swap" };
+    if (eq(address, order.relayer)) return .{ .address = order.relayer, .name = "CoW Swap's token mover" };
+    if (eq(address, order.flow)) return .{ .address = order.flow, .name = "CoW Swap" };
+    if (order.market(address)) |n| return .{ .address = n.address, .name = n.name };
     for (trade.routers) |n| if (eq(n.address, address)) return .{ .address = n.address, .name = n.name };
     return null;
 }
@@ -90,7 +96,7 @@ pub const Grant = struct {
 pub const zero = "0x0000000000000000000000000000000000000000";
 pub const Move = struct { token: Str = "", to: Str, amount: u256 };
 pub const Call = struct { to: Str, value: u256 = 0, data: Str = "0x", odd: bool = false };
-pub const Typed = enum { permit, dai, permit2, transfer_once, unread };
+pub const Typed = enum { permit, dai, permit2, transfer_once, order, unread };
 pub const Request = struct {
     from: Str = "",
     calls: []const Call = &.{},
@@ -102,8 +108,16 @@ pub const Request = struct {
     grants: []const Grant = &.{},
     moves: []const Move = &.{},
     trades: []const trade.Terms = &.{},
+    /// Marketplace orders that a signature creates, and how many a call ends.
+    orders: []const order.Order = &.{},
+    cancels: u32 = 0,
+    cancels_all: bool = false,
+    /// Who signed the orders that a call ends.
+    canceler: Str = "",
     /// Calls or fields that Field could not read.
     unread: u32 = 0,
+    /// Approvals that a later call in the same request replaces.
+    replaced: []const Grant = &.{},
 };
 
 pub fn problem(e: anyerror) Str {
@@ -119,9 +133,11 @@ pub fn problem(e: anyerror) Str {
         error.TooManyTokens => "The request names more than 12 tokens. Field cannot rehearse it. Do not confirm what you cannot check.",
         error.InvalidAddress, error.BadChecksum => "An address in the request is malformed or fails its checksum.",
         error.BadQuantity, error.BadCalldata, error.BadTypedData => "A number or data field in the request is malformed.",
+        error.TwoSigners => "This one signature holds orders from more than one account. Do not sign it.",
         error.PracticeNeedsNoAddress => "A signature can only be rehearsed with the practice wallet. Remove the address.",
         error.UnreadPart => "Field cannot read part of this request, so it cannot change the amount safely.",
         error.NothingToLimit => "This request has no token approval that a limit could change.",
+        error.NoDecimals => "This token does not say how many decimals it has, so Field cannot turn a limit into an exact amount.",
         error.InvalidAmount => "Enter a limit such as 100 or 25.5, within the token's decimals.",
         error.RpcRejected => "The endpoint refused the simulation. The address may not hold enough ETH for this request, or the endpoint may not support eth_simulateV1. To change the endpoint, set FIELD_EXECUTION.",
         error.RpcUnavailable, error.Transport => "Could not reach the Ethereum endpoint. Nothing was sent. Try again.",
@@ -196,10 +212,22 @@ fn who(a: A, data: Str, n: usize) !Str {
 pub fn addr(a: A, v: u256) !Str {
     return fmt(a, "0x{x:0>40}", .{@as(u160, @truncate(v))});
 }
-const Lists = struct { grants: std.ArrayList(Grant) = .empty, moves: std.ArrayList(Move) = .empty, trades: std.ArrayList(trade.Terms) = .empty, unread: u32 = 0 };
+const Lists = struct { grants: std.ArrayList(Grant) = .empty, moves: std.ArrayList(Move) = .empty, trades: std.ArrayList(trade.Terms) = .empty, unread: u32 = 0, cancels: u32 = 0, all: bool = false, canceler: Str = "" };
 
 fn read(a: A, out: *Lists, c: Call) !void {
     if (c.odd) out.unread += 1;
+    const deal = order.read(a, c.to, c.data) catch |e| switch (e) {
+        error.BadCalldata => null,
+        else => return e,
+    };
+    if (deal) |d| {
+        try out.trades.appendSlice(a, d.trades);
+        out.cancels +|= d.cancels;
+        out.all = out.all or d.all;
+        if (d.signer.len > 0) out.canceler = d.signer;
+        if (d.trades.len == 0 and c.value > 0) try out.moves.append(a, .{ .to = c.to, .amount = c.value });
+        return;
+    }
     // A known router says what the ETH is for.
     const terms = trade.read(a, c.to, c.value, c.data) catch |e| switch (e) {
         error.BadCalldata => null,
@@ -281,6 +309,8 @@ fn request(a: A, v: V, depth: u8) !Request {
         for (v.array.items[at + 1 ..]) |x| if (x != .null and !account(x)) {
             r.unread += 1;
         };
+        // A signed swap does not say who signs it. The address next to it does.
+        if (at == 1 and r.typed != null and r.typed.? == .order and r.from.len == 0) r.from = try sign.address(a, text(v.array.items[0]));
         return r;
     }
     if (v == .string) return request(a, rpc.parse(a, v.string) catch return error.NotARequest, depth + 1);
@@ -320,9 +350,22 @@ fn request(a: A, v: V, depth: u8) !Request {
     } else {
         try calls.append(a, try call(a, v));
     }
-    for (calls.items) |c| try read(a, &out, c);
     const from = get(v, "from");
-    return .{ .from = if (from == .null) "" else try sign.address(a, text(from)), .calls = calls.items, .grants = out.grants.items, .moves = out.moves.items, .trades = out.trades.items, .unread = out.unread };
+    // A batch can hold more than the order, so only a lone call is read as one.
+    if (calls.items.len == 1 and out.grants.items.len == 0 and out.unread == 0) {
+        const c = calls.items[0];
+        if (try order.sells(a, c.to, c.value, c.data)) |orders| return .{ .from = if (from == .null) "" else try sign.address(a, text(from)), .calls = calls.items, .checker = order.flow, .orders = orders };
+    }
+    for (calls.items) |c| try read(a, &out, c);
+    var grants: std.ArrayList(Grant) = .empty;
+    var replaced: std.ArrayList(Grant) = .empty;
+    for (out.grants.items, 1..) |g, i| {
+        const again = for (out.grants.items[i..]) |h| {
+            if ((g.kind == .erc20 or g.kind == .collection) and h.kind == g.kind and !h.adds and eq(h.token, g.token) and eq(h.spender, g.spender)) break true;
+        } else false;
+        try (if (again) &replaced else &grants).append(a, g);
+    }
+    return .{ .from = if (from == .null) "" else try sign.address(a, text(from)), .calls = calls.items, .grants = grants.items, .replaced = replaced.items, .moves = out.moves.items, .trades = out.trades.items, .cancels = out.cancels, .cancels_all = out.all, .canceler = out.canceler, .unread = out.unread };
 }
 
 const Field = struct { Str, Str };
@@ -346,6 +389,10 @@ fn typed(a: A, v: V) !Request {
     const target = field(domain, "verifyingContract");
     if (!sign.validHex(target, 20)) return blank;
     const checker = try sign.address(a, target);
+    if (try order.typed(a, v)) |orders| {
+        for (orders[1..]) |o| if (!eq(o.signer, orders[0].signer)) return error.TwoSigners;
+        return .{ .typed = .order, .type_name = name, .checker = checker, .from = orders[0].signer, .orders = orders };
+    }
     var out: std.ArrayList(Grant) = .empty;
     var result = Request{ .type_name = name, .checker = checker };
     if (eq(primary, "Permit") and matches(types, "Permit", &.{ .{ "owner", "address" }, .{ "spender", "address" }, .{ "value", "uint256" }, .{ "nonce", "uint256" }, .{ "deadline", "uint256" } }, false)) {

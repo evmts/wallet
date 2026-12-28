@@ -10,4 +10,4 @@ Decode published calldata for each router. Check that a fee lowers the minimum, 
 
 ## Implementation
 
-Implement src/trade.zig in Zig 0.17.1. Every number is a bound that the router enforces. When a bound is not certain, leave it empty. Keep the position of each embedded signature so that a practice wallet can replace it.
+Implement src/trade.zig in Zig 0.17.1. Every number is a bound that the router enforces. When a bound is not certain, leave it empty. A payment or a gain can also be one numbered collectible. The order module uses the same terms and the same ABI reader. Keep the position of each embedded signature so that a practice wallet can replace it.

@@ -105,7 +105,7 @@ async function field(t, args, fault = {}) {
     if (fault.refuses?.includes(method)) reply = { error: { code: -32601, message: "Method not found" } }
     else if (method === "eth_chainId") reply = { result: fault.chain ?? "0x1" }
     else if (method === "eth_getCode") reply = { result: fault.code === undefined ? "0x6000" : fault.code }
-    else if (method === "eth_call") reply = { result: "0x" + word(6) }
+    else if (method === "eth_call") reply = fault.noDecimals ? { error: { code: 3, message: "execution reverted" } } : { result: "0x" + word(6) }
     else if (method === "eth_simulateV1" && fault.burns && params[0].blockStateCalls.some((x) => x.calls.some((c) => !c.gas)))
       reply = { error: { code: -38013, message: "intrinsic gas too low" } }
     else if (method === "eth_simulateV1") reply = { result: simulate(fault, params[0], seen) }
@@ -289,6 +289,18 @@ test("an approval of one item cannot hide control of the whole collection", asyn
   const { report, code } = await field(t, ["--json", batch], { collection: true })
   assert.equal(code, 3)
   assert.match(report.headline, /move every TOK/)
+})
+
+test("two approved items are two permissions, although the calls look like one replaced amount", async (t) => {
+  const batch = JSON.stringify({ calls: [{ to: token, data: approve(app, 5n) }, { to: token, data: approve(app, 7n) }] })
+  const { report } = await field(t, ["--json", batch], { collection: true })
+  assert.equal(report.stays.filter((x) => /can move/.test(x)).length, 2, report.stays.join())
+})
+
+test("a token without decimals explains why no limit can be set", async (t) => {
+  const { stdout, code } = await field(t, ["--json", "--limit", "5", request(approve(app, MAX))], { noDecimals: true })
+  assert.equal(code, 2)
+  assert.match(stdout, /does not say how many decimals/)
 })
 
 test("a limit that Field cannot judge is not called limited", async (t) => {
