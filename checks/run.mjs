@@ -4,7 +4,17 @@ import { resolve } from "node:path"
 import { estimate } from "./meter.mjs"
 
 const start = performance.now()
-const run = (cmd,...args) => execFileSync(cmd, args, {stdio:"inherit", timeout:900000})
+let failedCommand = null
+let exitCode = 0
+function run(cmd, ...args) {
+  try {
+    execFileSync(cmd, args, {stdio:"inherit", timeout:900000})
+  } catch (error) {
+    failedCommand = [cmd, ...args].join(" ")
+    exitCode = error.status ?? null
+    throw error
+  }
+}
 mkdirSync(".vibe", {recursive:true})
 let passed = false
 try {
@@ -19,7 +29,7 @@ try {
   passed = true
 } finally {
   const receipt = { at: new Date().toISOString(), sha: process.env.FIELD_REVISION ?? null,
-    passed, ...estimate(process.platform, Math.ceil(performance.now()-start)) }
+    passed, failedCommand, exitCode, ...estimate(process.platform, Math.ceil(performance.now()-start)) }
   appendFileSync(".vibe/usage.jsonl", JSON.stringify(receipt)+"\n")
   console.log("CI estimate",JSON.stringify(receipt))
 }

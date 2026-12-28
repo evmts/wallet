@@ -1,0 +1,47 @@
+const std = @import("std");
+const explain = @import("explain.zig");
+const rehearse = @import("rehearse.zig");
+const rpc = @import("rpc.zig");
+
+/// An endpoint that fails or lies in one way.
+const Broken = struct {
+    a: std.mem.Allocator,
+    reply: []const u8,
+    calls: usize = 0,
+    pub fn chain(_: *Broken, _: u64) !void {}
+    pub fn call(b: *Broken, method: []const u8, _: anytype) !std.json.Value {
+        // Only reads and simulations are allowed to leave this module.
+        try std.testing.expect(rpc.eq(method, "eth_simulateV1") or rpc.eq(method, "eth_getCode") or rpc.eq(method, "eth_call"));
+        b.calls += 1;
+        return rpc.parse(b.a, b.reply);
+    }
+};
+test "a broken endpoint falls back to the request and says so" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    for ([_][]const u8{ "null", "[]", "{}", "[{\"calls\":[]}]", "[{\"number\":\"0x1\",\"timestamp\":\"0x1\",\"calls\":[]},{\"number\":\"0x2\",\"timestamp\":\"0x2\",\"calls\":[]}]" }) |reply| {
+        var b = Broken{ .a = a, .reply = reply };
+        const r = try rehearse.answer(a, &b, explain.example, "", "");
+        try std.testing.expect(!r.rehearsed and b.calls > 0);
+        try std.testing.expect(std.mem.startsWith(u8, r.report.warnings[0], "Not rehearsed."));
+        try std.testing.expectEqual(rehearse.Risk.open, r.report.risk);
+    }
+}
+test "a public address cannot stand in for a signature" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var b = Broken{ .a = a, .reply = "null" };
+    const typed = "{\"primaryType\":\"Mail\",\"domain\":{},\"types\":{},\"message\":{}}";
+    try std.testing.expectError(error.PracticeNeedsNoAddress, rehearse.answer(a, &b, typed, "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf", ""));
+    try std.testing.expectEqual(0, b.calls);
+}
+test "the recorded example ends refused and lists full addresses" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const r = try rehearse.recorded(arena.allocator());
+    try std.testing.expectEqual(rehearse.Outcome.refused, r.steps[r.steps.len - 1].outcome);
+    for (r.parties) |p| try std.testing.expectEqual(42, p.address.len);
+    try std.testing.expect(std.mem.indexOf(u8, r.source, "nothing was sent") != null);
+}

@@ -5,7 +5,7 @@ const Str = []const u8;
 const fmt = std.fmt.allocPrint;
 pub const Mode = enum { light, full, trusted };
 pub const local = "http://127.0.0.1:18545";
-const address: std.Io.net.IpAddress = .{ .ip4 = .loopback(18545) };
+pub const address: std.Io.net.IpAddress = .{ .ip4 = .loopback(18545) };
 // Mainnet finalized epoch 496521, checked against PublicNode and ChainSafe Lodestar.
 const anchor = "0x383de8ea9f5aebfe42b3f39fe60c8d250d43ad1b72a75f7fee99a908f49ded79";
 pub const Node = struct {

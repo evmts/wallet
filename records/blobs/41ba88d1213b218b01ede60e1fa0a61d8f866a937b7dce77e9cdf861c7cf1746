@@ -1,0 +1,5 @@
+# Rehearse
+
+Run a request against current Ethereum contracts with a disposable practice wallet, then use the permission it leaves behind. Report what the spender could take later, whether money that arrives afterwards is covered, and what ends the permission.
+
+`eth_simulateV1` runs every step in one discarded simulation. Nothing is signed with a stored key and nothing is broadcast. The practice key exists in memory for one rehearsal. It has never held funds.

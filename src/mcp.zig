@@ -1,6 +1,8 @@
 //! Local stdio JSON-RPC. The GUI renews a short lease while access is enabled.
 const std = @import("std");
 const rpc = @import("rpc.zig");
+const explain = @import("explain.zig");
+const rehearse = @import("rehearse.zig");
 const DB = @import("store.zig").DB;
 const A = std.mem.Allocator;
 const Str = []const u8;
@@ -12,7 +14,7 @@ const json = rpc.json;
 extern fn read(c_int, [*]u8, usize) isize;
 extern fn write(c_int, [*]const u8, usize) isize;
 
-pub const Page = enum { portfolio, accounts, activity, explorer, apps, studio, agents, network };
+pub const Page = enum { portfolio, rehearse, accounts, activity, explorer, apps, studio, agents, network };
 pub const Metric = enum { eth, usdc, block, activity, quote, compound };
 const string = .{ .type = "string" };
 fn tool(comptime name: Str, comptime description: Str, props: anytype, required: []const Str) @TypeOf(.{ .name = name, .description = description, .inputSchema = .{ .type = "object", .properties = props, .required = required, .additionalProperties = false } }) {
@@ -21,11 +23,12 @@ fn tool(comptime name: Str, comptime description: Str, props: anytype, required:
 fn tools(a: A) !V {
     return rpc.parse(a, try json(a, .{
         tool("wallet_snapshot", "Read local accounts, balances, recent events and cached protocol views.", try rpc.parse(a, "{}"), &.{}),
-        tool("navigate", "Show a native wallet screen.", .{ .page = .{ .type = "string", .@"enum" = [_]Str{ "portfolio", "accounts", "activity", "explorer", "apps", "studio", "agents", "network" } } }, &.{"page"}),
+        tool("navigate", "Show a native wallet screen.", .{ .page = .{ .type = "string", .@"enum" = [_]Str{ "portfolio", "rehearse", "accounts", "activity", "explorer", "apps", "studio", "agents", "network" } } }, &.{"page"}),
         tool("create_panel", "Pin a live native metric to the portfolio.", .{ .title = string, .metric = .{ .type = "string", .@"enum" = [_]Str{ "eth", "usdc", "block", "activity", "quote", "compound" } } }, &.{ "title", "metric" }),
         tool("create_webapp", "Save HTML/CSS/JS in Studio for manual inspection and launch. No automatic execution.", .{ .name = string, .html = string }, &.{ "name", "html" }),
         tool("lookup", "Get a locally cached Ethereum explorer query by address, hash or block number.", .{ .query = string }, &.{"query"}),
         tool("show_query", "Show a saved Ethereum explorer result in the app.", .{ .query = string }, &.{"query"}),
+        tool("explain_request", "Explain a transaction or signature request and the permission it leaves behind. Reads the request offline, then shows it on the Rehearse screen so a person can run it with a practice wallet. Call this before asking somebody to confirm. It cannot sign or send.", .{ .request = .{ .type = "string", .description = "The request JSON: a transaction object, eth_sendTransaction, wallet_sendCalls, eth_signTypedData_v4 or EIP-712 typed data" } }, &.{"request"}),
     }));
 }
 pub fn snapshot(db: DB, a: A) !Str {
@@ -78,6 +81,13 @@ fn invoke(db: DB, a: A, name: Str, args: V) !Str {
             try db.put("navigate", "explorer");
         }
         return rows[0][0];
+    } else if (eq(name, "explain_request")) {
+        const request = field(args, "request");
+        if (request.len > 65536) return error.RequestTooLong;
+        const report = try rehearse.read(a, explain.parse(a, request) catch |e| return explain.problem(e));
+        try db.put("request", request);
+        try db.put("navigate", "rehearse");
+        return json(a, .{ .report = report, .rehearsed = false });
     } else return error.UnknownTool;
     return "Saved";
 }
@@ -155,7 +165,7 @@ test "lease, custom UI and authority boundary" {
     try std.testing.expectEqualStrings("portfolio", try db.get(a, "navigate", ""));
     try std.testing.expectError(error.UnknownTool, invoke(db, a, "sign", .null));
     const entries = rpc.list(try tools(a));
-    try std.testing.expectEqual(6, entries.len);
+    try std.testing.expectEqual(7, entries.len);
     for (entries) |e| try std.testing.expect(get(get(e, "inputSchema"), "properties") == .object);
     try lease(db, false);
     try std.testing.expectError(error.EnableAgentsInField, invoke(db, a, "navigate", .null));
@@ -185,4 +195,24 @@ test "agent stores inert source, reads a snapshot and selects cached history" {
     try std.testing.expectEqualStrings("full", field(full, "selectedMode"));
     try std.testing.expectEqualStrings(field(snap, "source"), field(full, "source"));
     try std.testing.expect(get(snap, "accounts") == .array and get(snap, "approvals") == .null);
+}
+
+test "an agent can explain a request and queue it for a person, never run it" {
+    const db = try DB.open(":memory:");
+    defer db.close();
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const args = try rpc.parse(a, try json(a, .{ .request = explain.example }));
+    try std.testing.expectError(error.EnableAgentsInField, invoke(db, a, "explain_request", args));
+    try lease(db, true);
+    const got = try rpc.parse(a, try invoke(db, a, "explain_request", args));
+    try std.testing.expectEqualStrings("open", field(get(got, "report"), "risk"));
+    try std.testing.expectEqual(false, get(got, "rehearsed").bool);
+    try std.testing.expectEqualStrings(explain.example, try db.get(a, "request", ""));
+    try std.testing.expectEqualStrings("rehearse", try db.get(a, "navigate", ""));
+    try db.put("request", "");
+    const bad = try invoke(db, a, "explain_request", try rpc.parse(a, "{\"request\":\"please sign\"}"));
+    try std.testing.expectEqualStrings(explain.problem(error.NotARequest), bad);
+    try std.testing.expectEqualStrings("", try db.get(a, "request", ""));
 }
