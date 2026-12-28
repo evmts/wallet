@@ -1,11 +1,36 @@
 # Field
 
+**See what a wallet request lets somebody do later, before you confirm it.**
+
+![Field rehearses an unlimited USDC approval. The spender takes 5,000 USDC after 30 days and 1,000 USDC that arrived later. After revoking, it is refused](docs/rehearse.png)
+
+Paste a request that a site sent to any Ethereum wallet. Field runs it on current contracts with a practice wallet that holds no real money. Then it comes back as the spender and tries to take what the permission allows.
+
+```sh
+git clone https://github.com/evmts/wallet.git field && cd field
+zig build explain
+zig-out/bin/field-explain --example
+```
+
+```text
+Lets Uniswap V2 Router take all your USDC, now and later
+CAN TAKE IT ALL
+
+Rehearsal
+  Now                  You confirm
+                       - No tokens or ETH move, except the network fee
+  30 days later        Uniswap V2 Router takes 5,000 USDC
+                       TAKEN   Took 5,000 USDC. You were not asked again
+  60 days later        You receive 1,000 USDC. Uniswap V2 Router tries again
+                       TAKEN   Took 1,000 USDC. It can take later deposits too
+  After you revoke     Uniswap V2 Router tries once more
+                       REFUSED Refused
+```
+
+This output is shortened. The full output also says what stays, how to end it and which addresses to compare. The terminal command needs Zig 0.17.1. On Linux it also needs the libcurl development package, such as `libcurl4-openssl-dev`. It has no account, key or wallet to set up. The Mac app has the same rehearsal in a window.
+
 > [!WARNING]
-> **New and unsafe to use.** Evaluate only with watch-only addresses. Do not deposit funds or use real keys.
-
-![Field opens a saved Ethereum address offline, compares cached quotes and shows the node modes](docs/field.gif)
-
-The demo watches the public Ethereum WETH contract. Balances and read-only quotes are cached snapshots.
+> **The wallet itself is new and unsafe to hold funds.** Use watch-only addresses. Do not deposit funds or use real keys. Rehearsals never use a key of yours.
 
 Field is an experimental local-first macOS wallet for Ethereum. The application is Zig 0.17.1 with [NanoUI](https://github.com/justrach/nanoui), Metal, WebKit, macOS Keychain, system libcurl and SQLite. The bundled [ZEVM](https://github.com/evmts/zevm/tree/76684002346cd5c49962136ac38a3f576fb801fb) process uses Zig 0.15.2 with [Voltaire and Guillotine pinned upstream](https://github.com/evmts/zevm/blob/76684002346cd5c49962136ac38a3f576fb801fb/native-dependencies.json). ZEVM brings its own native dependencies, including Voltaire's Rust crypto archive.
 
@@ -13,15 +38,60 @@ Field is an experimental local-first macOS wallet for Ethereum. The application 
 
 **Upgrading from 0.0.0** — The original preview targets Base. Ethereum uses a separate database and Keychain service. Existing Base data stays on disk and is never imported. Keep your original installation if you need to access it.
 
-## Try it
+## Rehearse a request
 
-Open Field.app. Choose **Accounts → Watch address**, paste a public Ethereum address and click **Sync** once ZEVM reports it is synced. Switch accounts under Accounts. The cache remains readable offline.
+1. Start the action on the site. When your wallet opens, do not confirm.
+2. Copy the contract address and the hex data that your wallet shows. For a signature, copy the JSON message that your wallet shows, or the `eth_signTypedData_v4` request from the browser's developer console.
+3. Paste it into **Rehearse**, or pass it to the command.
+
+```sh
+zig-out/bin/field-explain '0xCONTRACT 0xDATA'                       # the two values that a wallet shows
+zig-out/bin/field-explain '{"to":"0x…","data":"0x…"}'               # or the request JSON
+pbpaste | zig-out/bin/field-explain -                                # from the clipboard
+zig-out/bin/field-explain --limit 100 "$REQUEST"                     # rewrite the approval to 100 tokens, then rehearse it
+zig-out/bin/field-explain --as 0xYourAddress "$REQUEST"              # use your public balances
+zig-out/bin/field-explain --offline --json "$REQUEST"                # no network
+```
+
+In the Mac app, the same command is `Field.app/Contents/MacOS/field explain`.
+
+| Request | What the rehearsal does |
+| --- | --- |
+| ERC-20 approval | Takes the tokens, adds more, takes again, revokes and tries once more |
+| ERC-2612 or DAI permit | Signs with the practice key, sets the approval to zero, then submits the signature. The signature still works |
+| Permit2 allowance | Takes the tokens, then tries again after the end date if that is within 60 days, or after revoking |
+| Permit2 single transfer | Uses the signature once, then tries to use it again |
+| NFT collection approval | Borrows a token inside the simulation, moves it, returns it, revokes and tries once more |
+| ETH and token transfers, WETH deposits, revocations | Runs once and compares balances |
+| `wallet_sendCalls` | Runs all calls together, then rehearses up to four permissions |
+| EIP-7702 delegation, Permit2 batches and orders | Explains what can be read. Says that it was not tested |
+| Anything else | Runs it once, reports any approval it finds, and says that it could not read the request |
+
+| Exit status | Meaning |
+| --- | --- |
+| 0 | Nothing stays, or the permission is limited |
+| 2 | The request was not read or not rehearsed. This does not mean that it is safe |
+| 3 | The spender can take everything |
+| 4 | Field could not fully read the request |
+
+**What a rehearsal cannot tell you.** It shows what a token allows the spender to do. It does not show what the app intends. A contract can detect a simulation and behave differently. Contracts and prices change. Field names every step that it did not test.
+
+**What leaves your computer.** The request goes to `FIELD_EXECUTION`, which is `https://eth.drpc.org` by default. With `--as`, so does that address. The endpoint needs `eth_simulateV1`. ZEVM light mode does not have it, so a rehearsal uses this endpoint in every node mode and the window names its host first. The practice key is created in memory for one rehearsal, signs only that rehearsal's permit and is then cleared. Nothing is broadcast.
+
+## Try the Mac app
+
+![Field opens a saved Ethereum address offline, compares cached quotes and shows the node modes](docs/field.gif)
+
+The demo watches the public Ethereum WETH contract. Balances and read-only quotes are cached snapshots.
+
+Open Field.app. Choose **Rehearse → Try an example** for a first result with no account. Choose **Accounts → Watch address**, paste a public Ethereum address and click **Sync** once ZEVM reports it is synced. Switch accounts under Accounts. The cache remains readable offline.
 
 Send ETH and Wrap ETH keep separate drafts. Switching accounts clears the recipient and both amounts. Viewing the current account preserves them.
 
 | Screen | What works |
 | --- | --- |
 | Portfolio | ETH and native USDC balances at the saved Ethereum block, agent panels, recent activity and native ETH transfers for local keys |
+| Rehearse | Run a pasted request with a practice wallet or public balances, use the permission it leaves, then copy the result. For one token approval, set a limit and run it again |
 | Activity | Search local ERC-20/721 transfer logs and EntryPoint operations. Load older pages and verify local approval signatures |
 | Explorer | Search by address, decimal height, latest, receipt hash or ERC-4337 operation hash. Lookups cache their results locally |
 | Apps | Native, purpose-built Uniswap v3 and v2 WETH/USDC quote tools, Compound III USDC positions and an Ethereum WETH9 deposit flow. Quotes are read-only, cached independently and can be stale. These integrations call the contracts directly and cover a subset of the original apps |
@@ -57,6 +127,7 @@ On this Mac, Zig 0.15.2 failed to resolve libSystem symbols against the macOS 26
 zig build test
 zig build
 zig-out/bin/field preview
+zig-out/bin/field preview rehearse
 zig-out/bin/field probe
 zig-out/bin/field node-probe
 zig-out/bin/field node-probe balances
@@ -64,7 +135,7 @@ zig-out/bin/field node-probe trusted
 zig-out/bin/field window-probe
 ```
 
-Preview writes field.png from an empty in-memory profile. Probe reads a public contract and two index pages using an in-memory database. Node probes require a sibling zevm executable or FIELD_ZEVM and a free port 18545. Window-probe opens the native UI and a local WebView briefly. No probe creates keys, signs transactions or broadcasts. Test signatures use a known public test vector.
+Preview writes field.png from an empty in-memory profile. Preview rehearse draws the recorded example. Probe reads a public contract and two index pages using an in-memory database. Node probes require a sibling zevm executable or FIELD_ZEVM and a free port 18545. Window-probe opens the native UI and a local WebView briefly. No probe creates keys, signs transactions or broadcasts. Test signatures use a known public test vector.
 
 ## Trust, storage and network
 
@@ -104,13 +175,14 @@ Enable access under **Agents** in the running GUI. All local clients using this 
 | Tool | Arguments |
 | --- | --- |
 | wallet_snapshot | None. Returns labeled account and event arrays and cached protocol results |
-| navigate | page, one of portfolio, accounts, activity, explorer, apps, studio, agents, network |
+| navigate | page, one of portfolio, rehearse, accounts, activity, explorer, apps, studio, agents, network |
 | create_panel | title and metric, one of eth, usdc, block, activity, quote, compound |
 | create_webapp | name and html. New source appears in Studio for manual inspection and launch |
 | lookup | query matching a cached explorer search |
 | show_query | query matching a cached search to display |
+| explain_request | request, the JSON a site sent. Returns the offline explanation and offers the request on the Rehearse screen for a person to run. It never replaces a request that the person already has there |
 
-MCP cannot sign, broadcast, open WebViews, request secrets or change the node mode. A dashboard can combine native metrics with a custom app that reads a user-shared snapshot.
+MCP cannot rehearse, sign, broadcast, open WebViews, request secrets or change the node mode. A dashboard can combine native metrics with a custom app that reads a user-shared snapshot.
 
 ## Integration references
 
@@ -135,7 +207,7 @@ For behavior changes edit a [module brief](prompts). Run `mkdir -p .vibe/answers
 
 ## CI and usage
 
-The [Smithers Cloud workflow](.smithers/workflows/ci.ts) requests Linux checks on main pushes. Run `node checks/run.mjs` in the Smithers Debian image or on a Mac. CI checks replay against the checkout, changes the spec in isolation and runs the Zig suite. macOS also compiles the executable and renders a Metal preview. CI skips live transactions, chain sync and ZEVM packaging.
+The [Smithers Cloud workflow](.smithers/workflows/ci.ts) requests Linux checks on main pushes. Run `node checks/run.mjs` in the Smithers Debian image or on a Mac. CI checks replay against the checkout, changes the spec in isolation and runs the Zig suite. macOS also compiles the executable and renders a Metal preview. Both compare rehearsals with a loopback token that can lie about approvals, transfers and names. CI skips live rehearsals, live transactions, chain sync and ZEVM packaging.
 
 [The Mac mini runner](checks/mini.sh) polls only trusted main under launchd. Install the script outside the checkout with Zig under `~/.local/share/field-ci/zig-aarch64-macos-0.17.1`. It uses a fresh job directory and a separate home. Main writers can run code on this host. Do not point it at untrusted branches. Logs and `usage.jsonl` stay in the runner directory. Each receipt includes the first failed command and its exit code. A signal or spawn failure has no exit code. Successful runs report `failedCommand: null` and `exitCode: 0`.
 
@@ -147,7 +219,7 @@ With the factory dependencies installed, run `bun run compile` and then
 `bun run bench` from the repository root. This plans the default wallet without
 running an agent or opening the wallet. It compares a separate record check
 followed by preview with the CLI's combined verification and preview. Both
-paths check all 36 records and must produce the same 31 reused actions.
+paths check every record and must produce the same 40 reused actions.
 If a check fails, confirm that prompts, product, records and digest match.
 
 The JSON includes raw wall and process CPU milliseconds per plan, medians and
@@ -157,7 +229,7 @@ comparisons. Compare runs on the same machine and Node version.
 
 ## Tested behavior
 
-The [replay tests](checks/factory.test.mjs) compare generated Zig files with the committed modules. Changing only the title regenerates one module and reuses the other 30. The [seed tests](checks/cache-format.test.mjs) reject a mismatched format or factory version.
+The [replay tests](checks/factory.test.mjs) compare generated Zig files with the committed modules. Changing only the title regenerates one module and reuses the other 39. The [seed tests](checks/cache-format.test.mjs) reject a mismatched format or factory version.
 
 Run the linked tests from the repository root after installing dependencies.
 

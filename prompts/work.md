@@ -9,3 +9,4 @@ Verify initial jobs have no transaction and default to light mode.
 ## Implementation
 
 Implement src/work.zig in Zig 0.17.1 for Apple Silicon. Follow the interface and contract tests. Preserve the local trust boundaries.
+Run a rehearsal against the configured execution endpoint, because ZEVM light mode has no `eth_simulateV1`. Return it as JSON so that later jobs cannot erase it. Never open the database or a key for a rehearsal.

@@ -1,0 +1,5 @@
+# Explain
+
+Turn a pasted wallet request into facts about what happens now and what permission stays afterwards. This module reads bytes. It never uses the network, a key or storage.
+
+Accept a transaction object, an `eth_sendTransaction`, `wallet_sendCalls` or `eth_signTypedData_v4` request, and EIP-712 typed data. Recognize ERC-20 approvals and transfers, collection approvals, Permit2, ERC-2612 and DAI permits and EIP-7702 delegations. Report anything else as unread. Never guess.

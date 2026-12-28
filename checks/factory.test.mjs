@@ -26,7 +26,7 @@ test("changing the spec regenerates only the product module", (t) => {
   variant.settings.title = "Bloom"
   writeFileSync(base+"/spec.json", JSON.stringify(variant))
   const output = execFileSync(process.execPath, ["factory.mjs","build","--product",base+"/spec.json","--out",base+"/run"],{encoding:"utf8"})
-  assert.match(output,/30 reused 1 new/)
+  assert.match(output,/39 reused 1 new/)
   assert.match(readFileSync(base+"/run/workspace/src/product.zig","utf8"), /title = "Bloom"/)
 })
 test("reject malformed colors, code injection and insecure hosted apps", () => {

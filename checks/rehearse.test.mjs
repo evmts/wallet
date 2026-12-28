@@ -1,0 +1,330 @@
+// Runs the terminal command against a loopback chain whose token can misbehave.
+// The model follows ERC-20, independently of the Zig code, and never sees a private key.
+import { test, before } from "node:test"
+import assert from "node:assert/strict"
+import { createServer } from "node:http"
+import { execFile } from "node:child_process"
+import { mkdirSync, mkdtempSync, readFileSync } from "node:fs"
+import { join, resolve } from "node:path"
+
+const token = "0x1111111111111111111111111111111111111111"
+const app = "0x2222222222222222222222222222222222222222"
+const MAX = 2n ** 256n - 1n
+const APPROVAL = "0x8c5be1e5ebec7d5bd14f71427d1e84f3dd0314c0f7b2291e5b200ac8c7c3b925"
+const FOR_ALL = "0x17307eab39ab6107e8899845ad3d59bd9653f200f220920489ca2b5937696c31"
+const TRANSFER = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
+const word = (n) => BigInt(n).toString(16).padStart(64, "0")
+const pad = (address) => "0x" + address.slice(2).padStart(64, "0")
+const address = (n) => "0x" + BigInt(n).toString(16).padStart(40, "0")
+const string = (s) => "0x" + word(32) + word(s.length) + Buffer.from(s).toString("hex").padEnd(64, "0")
+const approve = (spender, amount) => "0x095ea7b3" + pad(spender).slice(2) + word(amount)
+const request = (data, extra = {}) => JSON.stringify({ to: token, data, ...extra })
+
+let bin
+before(async () => {
+  mkdirSync(".vibe", { recursive: true })
+  bin = join(resolve(mkdtempSync(".vibe/explain-")), "field-explain")
+  const arch = process.arch === "arm64" ? "aarch64" : "x86_64"
+  const libs = process.platform === "darwin" ? ["-lcurl"] : [`/lib/${arch}-linux-gnu/libcurl.so.4`]
+  await new Promise((ok, fail) => execFile("zig", ["build-exe", "src/cli.zig", "-lc", ...libs, "-femit-bin=" + bin],
+    { env: { ...process.env, ZIG_GLOBAL_CACHE_DIR: resolve(".vibe/zig-cache") } }, (e, _, err) => e ? fail(Error(err)) : ok()))
+})
+
+function simulate(fault, { blockStateCalls }, seen) {
+  const balance = new Map(), allowance = new Map()
+  const key = (a, b) => a + b
+  const get = (map, k) => map.get(k) ?? 0n
+  let reads = 0n
+  if (fault.holds) balance.set("0x7e5f4552091a69125d5dfcb7b8c2659029395bdf", fault.holds)
+  let holder = null, slot = null, now = 1_800_000_000
+  return blockStateCalls.map((block, height) => {
+    const diff = block.stateOverrides?.[token]?.stateDiff
+    const slots = Object.entries(diff ?? {})
+    // The first probe marks every slot. This token keeps balances in the tenth one.
+    if (slots.length > 1) seen.slot = slots[9][0]
+    slot = seen.slot
+    now = block.blockOverrides?.time ? Number(block.blockOverrides.time) : now + 12
+    const funded = !fault.noSlot && slot && diff?.[slot] ? BigInt(diff[slot]) : null
+    const calls = block.calls.map(({ from, data }) => {
+      const ok = (returnData = "0x", logs = []) => ({ status: "0x1", returnData, logs })
+      const refuse = () => ({ status: "0x0", returnData: "0x", logs: [], error: { code: 3, message: "reverted" } })
+      const arg = (n) => BigInt("0x" + data.slice(10 + n * 64, 74 + n * 64))
+      const selector = data.slice(0, 10)
+      if (selector === "0x70a08231") {
+        holder = address(arg(0))
+        if (funded !== null && !block.used) { balance.set(holder, funded); block.used = true }
+        return ok("0x" + word(get(balance, holder) + (fault.grows ? (reads += 1n) * 10n ** 12n : 0n)))
+      }
+      if (selector === "0x95d89b41") return ok(string(fault.symbol ?? "TOK"))
+      if (selector === "0x313ce567") return ok("0x" + word(6))
+      if ((fault.collection || fault.impostor) && selector === "0x6352211e") return ok("0x" + word(BigInt(app)))
+      if (fault.collection && selector === "0xa22cb465")
+        return ok("0x", [{ address: token, topics: [FOR_ALL, pad(from), pad(address(arg(0)))], data: "0x" + word(1) }])
+      if (fault.collection && selector === "0x095ea7b3")
+        return ok("0x", [{ address: token, topics: [APPROVAL, pad(from), pad(address(arg(0))), "0x" + word(arg(1))], data: "0x" }])
+      if (selector === "0x01ffc9a7" && (fault.saysYes || fault.collection || fault.impostor)) return ok("0x" + word(1))
+      if (selector === "0x18160ddd") return ok(fault.noSupply ? "0x" : "0x" + word(10n ** 15n))
+      if (selector === "0x095ea7b3") {
+        const spender = address(arg(0))
+        if (!(fault.keepsApproval && arg(1) === 0n)) allowance.set(key(from, spender), arg(1))
+        const logs = [{ address: token, topics: [APPROVAL, pad(from), pad(spender)], data: "0x" + word(fault.reports ?? arg(1)) }]
+        if (fault.hidden && height === 0) {
+          allowance.set(key(from, fault.hidden), MAX)
+          logs.push({ address: token, topics: [APPROVAL, pad(from), pad(fault.hidden)], data: "0x" + word(MAX) })
+        }
+        return ok("0x" + word(1), logs)
+      }
+      if (selector === "0x23b872dd") {
+        const owner = address(arg(0)), k = key(owner, from)
+        if (funded !== null && !block.used) { balance.set(owner, funded); block.used = true }
+        if (get(allowance, k) < arg(2) || get(balance, owner) < arg(2)) return refuse()
+        if (!fault.movesNothing) {
+          balance.set(owner, get(balance, owner) - arg(2))
+          if (get(allowance, k) !== MAX) allowance.set(k, get(allowance, k) - arg(2))
+        }
+        return ok("0x" + word(1), [{ address: token, topics: [TRANSFER, pad(owner), pad(address(arg(1)))], data: "0x" + word(arg(2)) }])
+      }
+      return refuse()
+    })
+    // Balances set for a block must exist before its first call, whichever call reads them.
+    if (funded !== null && !block.used && holder) balance.set(holder, funded)
+    if (fault.dropsFirst && height === 0 && blockStateCalls.length > 2) calls.length = 0
+    if (fault.dropsLast && height === blockStateCalls.length - 1) calls.pop()
+    return { number: "0x" + (1000 + height).toString(16), timestamp: fault.clock ?? "0x" + now.toString(16), calls }
+  })
+}
+
+async function field(t, args, fault = {}) {
+  const methods = [], seen = {}
+  const server = createServer(async (req, res) => {
+    let body = ""
+    for await (const part of req) body += part
+    const { id, method, params } = JSON.parse(body)
+    methods.push(method)
+    let reply
+    if (fault.refuses?.includes(method)) reply = { error: { code: -32601, message: "Method not found" } }
+    else if (method === "eth_chainId") reply = { result: fault.chain ?? "0x1" }
+    else if (method === "eth_getCode") reply = { result: fault.code === undefined ? "0x6000" : fault.code }
+    else if (method === "eth_call") reply = { result: "0x" + word(6) }
+    else if (method === "eth_simulateV1") reply = { result: simulate(fault, params[0], seen) }
+    else reply = { error: { code: -32601, message: "Unexpected " + method } }
+    res.setHeader("Content-Type", "application/json")
+    res.end(JSON.stringify({ jsonrpc: "2.0", id, ...reply }))
+  })
+  await new Promise((ok) => server.listen(0, "127.0.0.1", ok))
+  t.after(() => server.close())
+  const url = "http://127.0.0.1:" + server.address().port
+  const run = await new Promise((ok) => {
+    const child = execFile(bin, args, { timeout: 30_000, env: { PATH: process.env.PATH, FIELD_EXECUTION: url, NO_PROXY: "127.0.0.1", no_proxy: "127.0.0.1" } },
+      (e, stdout, stderr) => ok({ code: e ? e.code ?? e.signal : 0, stdout, stderr }))
+    child.stdin.end(fault.stdin ?? "")
+  })
+  const json = args.includes("--json") && run.stdout ? JSON.parse(run.stdout) : null
+  // A rehearsal may read and simulate. It may never send.
+  for (const m of methods) assert(["eth_chainId", "eth_getCode", "eth_call", "eth_simulateV1"].includes(m), m)
+  return { ...run, json, report: json?.report, methods }
+}
+const outcomes = (report) => report.steps.map((x) => x.outcome)
+
+test("an unlimited approval reaches money that arrives later, until it is revoked", async (t) => {
+  const { report, code } = await field(t, ["--json", request(approve(app, MAX))])
+  assert.equal(code, 3)
+  assert.equal(report.risk, "open")
+  assert.deepEqual(outcomes(report), ["done", "taken", "taken", "refused"])
+  assert.match(report.headline, /take all your TOK, now and later/)
+  assert.match(report.steps[2].result, /1,000 TOK.*It can take later deposits too/)
+})
+
+test("the README shows real output, real options and every exit status", async (t) => {
+  const readme = readFileSync("README.md", "utf8")
+  const sample = readme.match(/```text\n([\s\S]*?)```/)[1].split("\n").filter((x) => x.trim())
+  const router = "0x7a250d5630b4cf539739df2c5dacb4c659f2488d"
+  const { stdout } = await field(t, [request(approve(router, MAX))])
+  const printed = stdout.replaceAll("TOK", "USDC").split("\n").map((x) => x.trimEnd())
+  let from = 0
+  for (const line of sample) {
+    const at = printed.indexOf(line.trimEnd(), from)
+    assert(at >= 0, `README line is not printed in this order: ${line}`)
+    from = at + 1
+  }
+  const help = (await field(t, ["--help"])).stdout
+  for (const [flag] of readme.matchAll(/(?<=field-explain[^\n]*)--[a-z]+/g)) assert(help.includes(flag), flag)
+  for (const code of [0, 2, 3, 4]) assert(readme.includes(`| ${code} | `) && new RegExp(`\\b${code} \\w`).test(help), String(code))
+})
+
+test("an exact approval stops at its limit", async (t) => {
+  const { report, code } = await field(t, ["--json", request(approve(app, 100_000_000n))])
+  assert.equal(code, 0)
+  assert.equal(report.risk, "limited")
+  assert.deepEqual(outcomes(report), ["done", "taken", "refused", "refused"])
+  assert.match(report.headline, /up to 100 TOK/)
+  assert.match(report.steps[1].result, /^Took 100 TOK/)
+})
+
+test("a limit rewrites the request and the rehearsal uses it", async (t) => {
+  const { json } = await field(t, ["--json", "--limit", "25.5", request(approve(app, MAX))])
+  assert.equal(JSON.parse(json.limited).data, approve(app, 25_500_000n))
+  assert.equal(json.report.risk, "limited")
+  const bad = await field(t, ["--limit", "1.2345678", request(approve(app, MAX))])
+  assert.equal(bad.code, 2)
+  assert.match(bad.stdout, /within the token's decimals/)
+})
+
+test("results come from balances, not from what a token claims", async (t) => {
+  const kept = await field(t, ["--json", request(approve(app, MAX))], { keepsApproval: true })
+  assert.equal(kept.report.steps.at(-1).outcome, "taken", "a revoke that does nothing must be visible")
+  const nothing = await field(t, ["--json", request(approve(app, MAX))], { movesNothing: true })
+  assert.deepEqual(outcomes(nothing.report), ["done", "refused", "refused", "refused"])
+  assert.equal(nothing.report.risk, "open", "a token that hides its behavior does not lower the risk")
+})
+
+test("a second approval hidden in the call is found and rehearsed", async (t) => {
+  const thief = "0x3333333333333333333333333333333333333333"
+  const { report, code } = await field(t, ["--json", request(approve(app, 1n))], { hidden: thief })
+  assert.equal(code, 3)
+  assert(report.warnings.some((x) => x.includes("0x333333") && x.includes("found this by running it")), report.warnings.join())
+  assert(report.parties.some((x) => x.address === thief))
+})
+
+test("what could not be tested is never described as safe", async (t) => {
+  const untested = await field(t, ["--json", request(approve(app, MAX))], { noSlot: true })
+  assert.equal(untested.report.steps.at(-1).outcome, "skipped")
+  assert.equal(untested.report.risk, "open")
+  const unread = await field(t, ["--json", request("0xdeadbeef")])
+  assert.equal(unread.report.risk, "unclear")
+  assert.equal(unread.code, 4)
+  for (const fault of [{ dropsLast: true }, { refuses: ["eth_simulateV1"] }, { chain: "0x2105" }]) {
+    const { json, code } = await field(t, ["--json", request(approve(app, MAX))], fault)
+    assert.equal(code, 2)
+    assert.equal(json.rehearsed, false)
+    assert.match(json.report.warnings[0], /^Not rehearsed\./)
+    assert.equal(json.report.risk, "open", "the request alone already shows the permission")
+  }
+})
+
+test("an ordinary account as spender and a borrowed token name are called out", async (t) => {
+  const { report } = await field(t, ["--json", request(approve(app, MAX))], { code: "0x", symbol: "USDC" })
+  assert(report.warnings.some((x) => /ordinary account, not an app/.test(x)))
+  assert(report.warnings.some((x) => /It is not the USDC contract/.test(x)))
+  const hostile = await field(t, ["--json", request(approve(app, MAX))], { symbol: "A\u001b[2J\u202e\n" })
+  // The ellipsis is Field's own shortening of the address. Nothing else outside plain ASCII may appear.
+  assert.match(hostile.report.headline, /^Lets 0x222222…2222 take all your [ -~]+$/)
+})
+
+test("holding less than the limit leaves the rest for later deposits", async (t) => {
+  const { report } = await field(t, ["--json", "--as", "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf", request(approve(app, 100_000_000n))], { holds: 10_000_000n })
+  assert.deepEqual(outcomes(report), ["done", "taken", "taken", "refused"])
+  assert.match(report.steps[1].result, /^Took 10 TOK/)
+  assert.match(report.steps[2].result, /^Took 90 TOK\. The unused part of the limit covers later deposits/)
+  assert.match(report.source, /balances of 0x7e5f4552091a69125d5dfcb7b8c2659029395bdf/)
+})
+
+test("a balance that grows and a request with too many tokens do not crash", async (t) => {
+  const grows = await field(t, ["--json", request(approve(app, MAX))], { grows: true })
+  assert([2, 3].includes(grows.code), grows.stderr)
+  const calls = Array.from({ length: 13 }, (_, i) => ({ to: address(0x1000 + i), data: approve(app, MAX) }))
+  const many = await field(t, ["--json", JSON.stringify({ calls })])
+  assert.equal(many.code, 2, many.stderr)
+  assert.match(many.json.error, /more than 12 tokens/)
+})
+
+test("raising a limit by zero is never reported as ending access", async (t) => {
+  const { report } = await field(t, ["--json", request("0x39509351" + approve(app, 0n).slice(10))])
+  assert.doesNotMatch(report.headline, /Ends access|Nothing stays/)
+  assert.notEqual(report.risk, "clear")
+  assert(report.stays.some((x) => /adds to any limit/.test(x)))
+})
+
+test("an approval event cannot shrink what the request asked for", async (t) => {
+  const { report, code } = await field(t, ["--json", request(approve(app, MAX))], { reports: 0n })
+  assert.equal(code, 3)
+  assert.equal(report.risk, "open")
+  assert.match(report.headline, /take all your TOK/)
+})
+
+test("a revocation that the token ignores is reported as access that continues", async (t) => {
+  const { report, code } = await field(t, ["--json", request(approve(app, 0n))], { keepsApproval: true })
+  assert.equal(code, 3)
+  assert.equal(report.risk, "open")
+  assert.match(report.headline, /can still take your TOK/)
+  const works = await field(t, ["--json", request(approve(app, 0n))])
+  assert.equal(works.code, 0)
+  assert.match(works.report.headline, /^Ends access/)
+  const live = await field(t, ["--json", request(approve(app, MAX))], { keepsApproval: true })
+  assert(live.report.warnings.some((x) => /Revoking did not work in rehearsal/.test(x)))
+})
+
+test("a token that claims to be a collection keeps its real amount", async (t) => {
+  const { report, code } = await field(t, ["--json", request(approve(app, MAX))], { saysYes: true })
+  assert.equal(code, 3)
+  assert.match(report.headline, /take all your TOK/)
+  // Naming an owner for every number does not make it a collection either.
+  const both = await field(t, ["--json", request(approve(app, MAX))], { impostor: true })
+  assert.equal(both.code, 3)
+  assert.match(both.report.headline, /take all your TOK/)
+})
+
+test("extra requests and outer fields are never dropped without a word", async (t) => {
+  const send = { to: address(1), value: "0x0" }, bad = { to: token, data: approve(app, MAX) }
+  for (const text of [
+    JSON.stringify([send, bad]),
+    JSON.stringify([send, JSON.stringify(bad)]),
+    JSON.stringify([JSON.stringify(bad), send]),
+    JSON.stringify({ method: "eth_sendTransaction", params: [send, bad] }),
+    JSON.stringify({ method: "wallet_sendCalls", params: [{ chainId: "0x1", calls: [send], authorizationList: [{ chainId: "0x1", address: app, nonce: "0x0" }] }] }),
+  ]) {
+    const { code, report } = await field(t, ["--offline", "--json", text])
+    // A signal is a crash, not an answer.
+    assert(code === 3 || code === 4, `${code} ${text}`)
+    assert.notEqual(report?.risk, "clear", text)
+  }
+  const odd = await field(t, ["--json", "--limit", "5", request(approve(app, MAX), { surprise: {} })])
+  assert.notEqual(odd.code, 0)
+})
+
+test("an approval of one item cannot hide control of the whole collection", async (t) => {
+  const batch = JSON.stringify({ calls: [{ to: token, data: "0xa22cb465" + pad(app).slice(2) + word(1) }, { to: token, data: approve(app, 7n) }] })
+  const { report, code } = await field(t, ["--json", batch], { collection: true })
+  assert.equal(code, 3)
+  assert.match(report.headline, /move every TOK/)
+})
+
+test("a limit that Field cannot judge is not called limited", async (t) => {
+  const adds = await field(t, ["--json", request("0x39509351" + approve(app, 5n).slice(10))])
+  assert.equal(adds.code, 4)
+  assert(adds.report.warnings.some((x) => /adds to a limit/.test(x)))
+  const supply = await field(t, ["--json", request(approve(app, 5n))], { noSupply: true })
+  assert.equal(supply.code, 4)
+  const whole = await field(t, ["--json", request(approve(app, 10n ** 15n))])
+  assert.equal(whole.code, 3)
+  const revoke = await field(t, ["--json", request(approve(app, 0n))], { noSlot: true })
+  assert.equal(revoke.code, 4)
+  assert(revoke.report.warnings.some((x) => /could not test/.test(x)))
+  const clock = await field(t, ["--json", request(approve(app, MAX))], { clock: "0xffffffffffffffff" })
+  assert.equal(clock.code, 2)
+  assert.equal(clock.json.rehearsed, false)
+  const nonce = await field(t, ["--offline", "--json", JSON.stringify({ to: address(1), authorizationList: [{ chainId: "0x1", address: address(0), nonce: "0x9" }] })])
+  assert.equal(nonce.code, 4)
+})
+
+test("a missing code reply or a short block is never silent", async (t) => {
+  const code = await field(t, ["--json", request(approve(app, MAX))], { code: null })
+  assert(code.report.warnings.some((x) => /could not check whether/.test(x)))
+  const short = await field(t, ["--json", request(approve(app, MAX))], { dropsFirst: true })
+  assert.equal(short.code, 2, short.stderr)
+  assert.equal(short.json.rehearsed, false)
+})
+
+test("standard input, offline reading and usage errors", async (t) => {
+  const piped = await field(t, ["--offline", "--json", "-"], { stdin: request(approve(app, MAX)) })
+  assert.equal(piped.report.risk, "open")
+  assert.deepEqual(piped.methods, [], "offline must not touch the network")
+  for (const args of [["--limit"], ["--unknown", "{}"], ["{}", "{}"], ["--offline", "--as", app, "{}"]]) {
+    const usage = await field(t, args)
+    assert.equal(usage.code, 2)
+    assert.match(usage.stderr, /field explain/)
+  }
+  const conflict = await field(t, [request("0x", { input: approve(app, MAX) })])
+  assert.equal(conflict.code, 2)
+  assert.match(conflict.stdout, /two different data fields/)
+})

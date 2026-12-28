@@ -1,0 +1,13 @@
+# Explain
+
+Turn a pasted wallet request into facts about what happens now and what permission stays afterwards. This module reads bytes. It never uses the network, a key or storage.
+
+Accept a transaction object, an `eth_sendTransaction`, `wallet_sendCalls` or `eth_signTypedData_v4` request, and EIP-712 typed data. Recognize ERC-20 approvals and transfers, collection approvals, Permit2, ERC-2612 and DAI permits and EIP-7702 delegations. Report anything else as unread. Never guess.
+
+## Tests first
+
+Decode every supported permission from published calldata and typed data. Reject a request for another chain, conflicting `data` and `input`, duplicate keys, dirty address words, short calldata and changed typed data fields. A request that cannot be read must never produce a clear result.
+
+## Implementation
+
+Implement src/explain.zig in Zig 0.17.1. Compute selectors from their signatures. Treat every field in the request as hostile text. Keep addresses in full so that a person can compare them.
