@@ -45,7 +45,12 @@ function simulate(fault, { blockStateCalls }, seen) {
     slot = seen.slot
     now = block.blockOverrides?.time ? Number(block.blockOverrides.time) : now + 12
     const funded = !fault.noSlot && slot && diff?.[slot] ? BigInt(diff[slot]) : null
-    const calls = block.calls.map(({ from, data }) => {
+    const calls = block.calls.map(({ from, to, data }) => {
+      // A smart account that runs the one call inside its batch.
+      if (data.startsWith("0xe9ae5c53")) {
+        if (from !== to) return { status: "0x0", returnData: "0x", logs: [], error: { code: 3, message: "reverted" } }
+        data = "0x" + data.slice(10 + 64 * 10, 10 + 64 * 10 + 136)
+      }
       const ok = (returnData = "0x", logs = []) => ({ status: "0x1", returnData, logs })
       const refuse = () => ({ status: "0x0", returnData: "0x", logs: [], error: { code: 3, message: "reverted" } })
       const arg = (n) => BigInt("0x" + data.slice(10 + n * 64, 74 + n * 64))
@@ -316,6 +321,71 @@ test("sending an item names the item and who receives it", async (t) => {
   assert.equal((await field(t, ["--json", request(forms.safe, { from: me })], { collection: true, item: me, silent: true })).code, 4)
   // Damaged lists are never read as a send.
   assert.equal((await field(t, ["--json", "--offline", request("0x2eb2c2d6" + args(me, thief, 160, 256, 352, 2, 7, 8, 1, 1, 0), { from: me })])).code, 4)
+})
+
+// ERC-7821: the account calls itself with a mode and an encoded list of calls.
+const account = "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf"
+const batch7821 = (calls, mode = "01".padEnd(64, "0")) => {
+  const list = calls.map(([to, value, data]) => word(to) + word(value) + word(96) + word(data.length / 2 - 1) + data.slice(2).padEnd(Math.ceil((data.length - 2) / 64) * 64, "0"))
+  let at = list.length * 32
+  const body = word(32) + word(list.length) + list.map((x) => { const here = at; at += x.length / 2; return word(here) }).join("") + list.join("")
+  return "0xe9ae5c53" + mode + word(64) + word(body.length / 2) + body
+}
+
+test("a batch that a smart account sends to itself is read call by call", async (t) => {
+  const thief = "0x3333333333333333333333333333333333333333"
+  const open = batch7821([[token, 0n, approve(app, MAX)]])
+  for (const from of [{ from: account }, {}]) {
+    const { report, code } = await field(t, ["--json", JSON.stringify({ to: account, data: open, ...from })])
+    assert.equal(code, 3, report.headline)
+    assert.match(report.headline, /take all your TOK, now and later/)
+  }
+  const two = await field(t, ["--json", "--offline", JSON.stringify({ from: account, to: account, data: batch7821([[token, 0n, "0xa9059cbb" + word(thief) + word(5)], [token, 0n, approve(app, 7n)]]) })])
+  assert.equal(two.code, 0, two.report.headline)
+  assert(two.report.now.some((x) => /5 units of .* to 0x333333…3333/.test(x)), two.report.now)
+  assert.match(two.report.headline, /take up to 7 units/)
+  // The zero address inside a batch means the account itself.
+  assert.equal((await field(t, ["--json", "--offline", JSON.stringify({ from: account, to: account, data: batch7821([["0x" + "0".repeat(40), 0n, "0x12345678"]]) })])).code, 4)
+  // Another account's batch, a mode that ignores failures and a damaged list are not read.
+  for (const [to, data] of [[thief, open], [account, batch7821([[token, 0n, approve(app, 7n)]], "0101".padEnd(64, "0"))], [account, open.slice(0, -128)]]) assert.equal((await field(t, ["--json", "--offline", JSON.stringify({ from: account, to, data })])).code, 4)
+  // Rewriting a limit inside a batch would change other bytes.
+  assert.equal((await field(t, ["--json", "--limit", "5", JSON.stringify({ from: account, to: account, data: open })])).code, 2)
+})
+
+test("a bridge deposit and a stake say what the request leaves open", async (t) => {
+  const thief = "0x3333333333333333333333333333333333333333", relay = "0x4cD00E387622C35bDDB9b4c962C136462338BC31", beacon = "0x00000000219ab540356cbb839cbe05303d7705fa", id = "ab".repeat(32)
+  const go = async (to, value, data, ...more) => field(t, ["--json", "--offline", ...more, JSON.stringify({ from: account, to, value: "0x" + value.toString(16), data })])
+  const eth = await go(relay, 10n ** 18n, "0x49290c1c" + word(account) + id)
+  assert.equal(eth.code, 4)
+  assert.equal(eth.report.headline, "Sends 1 ETH to Relay. The request does not say what you get")
+  assert.match(eth.report.warnings[0], /No contract on Ethereum makes Relay pay/)
+  assert.deepEqual(eth.report.stays, ["This request adds no permission"])
+  assert.equal(eth.report.warnings.length, 1)
+  assert.equal((await go(relay, 10n ** 18n, "0x49290c1c" + word(0n) + id)).report.warnings.length, 1)
+  const other = await go(relay, 10n ** 18n, "0x49290c1c" + word(thief) + id)
+  assert.equal(other.code, 5)
+  assert.equal(other.report.headline, "Sends 1 ETH to Relay in the name of 0x333333…3333")
+  const nobody = await field(t, ["--json", "--offline", JSON.stringify({ to: relay, value: "0x1", data: "0x49290c1c" + word(thief) + id })])
+  assert.equal(nobody.code, 4)
+  assert.match(nobody.report.warnings[1], /Check that this is your address/)
+  // Tokens: the amount is in the call. ETH beside it, or a call cut short, is not a deposit that Field knows.
+  const tokens = "0xe8017952" + word(account) + word(token) + word(7n) + id
+  assert.match((await go(relay, 0n, tokens)).report.headline, /^Sends 7 units of .* to Relay\. The request/)
+  for (const [value, data] of [[1n, tokens], [0n, tokens.slice(0, -2)], [0n, "0x49290c1c" + word(account) + id]]) assert.match((await go(relay, value, data)).report.headline, /cannot fully read/)
+  const run = await field(t, ["--json", JSON.stringify({ from: account, to: relay, value: "0x0", data: tokens })])
+  assert.equal(run.code, 4, run.report.headline)
+  const stake = (credentials) => "0x22895118" + word(128) + word(224) + word(288) + id + word(48) + "11".repeat(48).padEnd(128, "0") + word(32) + credentials + word(96) + "22".repeat(96)
+  const kind = (n, who) => n + "00".repeat(11) + who.slice(2)
+  const own = await go(beacon, 32n * 10n ** 18n, stake(kind("01", account)))
+  assert.equal(own.code, 4)
+  assert.equal(own.report.headline, "Stakes 32 ETH. It stays locked until the validator leaves")
+  assert.match(own.report.warnings[0], /its first withdrawal address counts/)
+  const lost = await go(beacon, 32n * 10n ** 18n, stake(kind("02", thief)))
+  assert.equal(lost.code, 5)
+  assert.equal(lost.report.headline, "Stakes 32 ETH, but 0x333333…3333 gets the withdrawals")
+  const key = await go(beacon, 32n * 10n ** 18n, stake("00" + "77".repeat(31)))
+  assert.equal(key.code, 4)
+  assert.match(key.report.warnings[0], /belong to a key/)
 })
 
 test("an approval of one item cannot hide control of the whole collection", async (t) => {

@@ -1,0 +1,111 @@
+const std = @import("std");
+const explain = @import("explain.zig");
+const max = std.math.maxInt(u256);
+
+fn parse(a: std.mem.Allocator, comptime f: []const u8, args: anytype) !explain.Request {
+    return explain.parse(a, try std.fmt.allocPrint(a, f, args));
+}
+const nft = "0xbc4ca0eda7647a8ab7c2061c2e118a18a936f13d";
+const who = "2b5ad5c4795c026514f8317c7a215e218dccd6cf";
+const word = "000000000000000000000000" ++ who;
+const one = "0000000000000000000000000000000000000000000000000000000000000001";
+const none = "0000000000000000000000000000000000000000000000000000000000000000";
+
+test "permissions from published calldata" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const all = try parse(a, "{{\"to\":\"{s}\",\"data\":\"0xa22cb465{s}{s}\"}}", .{ nft, word, one });
+    try std.testing.expectEqual(explain.Kind.collection, all.grants[0].kind);
+    try std.testing.expectEqualStrings("0x" ++ who, all.grants[0].spender);
+    try std.testing.expect(!all.grants[0].off());
+    const off = try parse(a, "{{\"to\":\"{s}\",\"data\":\"0xa22cb465{s}{s}\"}}", .{ nft, word, none });
+    try std.testing.expect(off.grants[0].off());
+    const raise = try parse(a, "{{\"to\":\"{s}\",\"input\":\"0x39509351{s}{s}\"}}", .{ nft, word, one });
+    try std.testing.expectEqual(1, raise.grants[0].amount);
+    const p2 = try parse(a, "{{\"to\":\"{s}\",\"data\":\"0x87517c45{s}{s}{s}{s}\"}}", .{ explain.permit2, word, word, one, one });
+    try std.testing.expectEqual(explain.Kind.permit2, p2.grants[0].kind);
+    try std.testing.expectEqual(1, p2.grants[0].expires);
+    // The same selector on another contract is not Permit2.
+    const fake = try parse(a, "{{\"to\":\"{s}\",\"data\":\"0x87517c45{s}{s}{s}{s}\"}}", .{ nft, word, word, one, one });
+    try std.testing.expectEqual(0, fake.grants.len);
+    try std.testing.expectEqual(1, fake.unread);
+}
+test "a batch keeps every permission and a delegation covers every chain" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const batch = try parse(a, "{{\"calls\":[{{\"to\":\"{s}\",\"data\":\"0x095ea7b3{s}{s}\"}},{{\"to\":\"{s}\",\"data\":\"0xdeadbeef\"}}]}}", .{ nft, word, one, nft });
+    try std.testing.expectEqual(1, batch.grants.len);
+    try std.testing.expectEqual(1, batch.unread);
+    for ([_][]const u8{ "0x0", "0x1" }) |id| {
+        const r = try parse(a, "{{\"to\":\"{s}\",\"authorizationList\":[{{\"chainId\":\"{s}\",\"address\":\"0x{s}\"}}]}}", .{ nft, id, who });
+        try std.testing.expectEqual(explain.Kind.delegate, r.grants[0].kind);
+    }
+}
+test "a message or unknown method is never clear" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    for ([_][]const u8{ "personal_sign", "wallet_grantPermissions" }) |method| {
+        try std.testing.expectEqual(1, (try parse(a, "{{\"method\":\"{s}\",\"params\":[]}}", .{method})).unread);
+    }
+    const order = try parse(a, "{{\"primaryType\":\"OrderComponents\",\"domain\":{{\"chainId\":1,\"verifyingContract\":\"{s}\"}},\"types\":{{}},\"message\":{{}}}}", .{nft});
+    try std.testing.expectEqual(explain.Typed.unread, order.typed.?);
+    try std.testing.expectEqual(1, order.unread);
+}
+/// Sent on Ethereum on 28 December 2026: 0x085d5879fdb846e71805ace36a78eb99724ef6f5580fa042f02ccda3625e06f1
+const account = "0x9b3efb018317e6df2a46ca0b6479770274624c36";
+const own = "0xe9ae5c530100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004000000000000000000000000000000000000000000000000000000000000002800000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000000000000120000000000000000000000000a0b86991c6218b36c1d19d4a2e9eb0ce3606eb48000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000600000000000000000000000000000000000000000000000000000000000000044095ea7b30000000000000000000000004cd00e387622c35bddb9b4c962c136462338bc31ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff000000000000000000000000000000000000000000000000000000000000000000000000000000004cd00e387622c35bddb9b4c962c136462338bc3100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000060000000000000000000000000000000000000000000000000000000000000008de80179520000000000000000000000009b3efb018317e6df2a46ca0b6479770274624c36000000000000000000000000a0b86991c6218b36c1d19d4a2e9eb0ce3606eb4800000000000000000000000000000000000000000000000000000000000f454c643c185691d47cfe9d5e9182b6233481d7a53355fdda897d9904681fd1a55a961dc0de00410000000c00000000000000000000000000000000000000";
+test "a smart account's own batch is read call by call" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const r = try parse(a, "{{\"to\":\"{s}\",\"data\":\"{s}\"}}", .{ account, own });
+    try std.testing.expectEqualStrings(account, r.from);
+    try std.testing.expectEqual(1, r.calls.len);
+    try std.testing.expectEqual(2, r.inside.len);
+    try std.testing.expectEqual(max, r.grants[0].amount);
+    try std.testing.expectEqual(0, r.unread);
+    try std.testing.expectEqual(explain.Why.bridge, r.moves[0].why);
+    const other = try parse(a, "{{\"from\":\"{s}\",\"to\":\"{s}\",\"data\":\"{s}\"}}", .{ nft, account, own });
+    try std.testing.expectEqual(0, other.inside.len);
+    try std.testing.expectEqual(1, other.unread);
+}
+test "a damaged batch is never read as clear" {
+    var random = std.Random.DefaultPrng.init(11);
+    for (0..2000) |n| {
+        var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+        defer arena.deinit();
+        const a = arena.allocator();
+        const data = try a.dupe(u8, own);
+        for (0..1 + n % 4) |_| data[10 + random.random().uintLessThan(usize, data.len - 10)] = "0123456789abcdef"[random.random().uintLessThan(usize, 16)];
+        const cut = if (n % 5 == 0) 10 + 2 * random.random().uintLessThan(usize, (data.len - 10) / 2) else data.len;
+        const r = parse(a, "{{\"to\":\"{s}\",\"data\":\"{s}\"}}", .{ account, data[0..cut] }) catch continue;
+        // Every call that carries data is either read or counted as unread.
+        var full: usize = 0;
+        for (if (r.inside.len > 0) r.inside else r.calls) |x| full += @intFromBool(x.data.len > 2);
+        try std.testing.expect(r.unread + r.grants.len + r.replaced.len + r.moves.len >= full);
+    }
+}
+test "a bridge deposit and a stake name who is credited" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    // 0xfc83cf7a334740f48a86d6fbac59e2d4fad01583afc0129246e6ea5477ce4fa9
+    const sent = try parse(a, "{{\"from\":\"0xcccf265e641978c683d1a9a58abb1b5f3734649d\",\"to\":\"{s}\",\"value\":\"0x47409da85772b8\",\"data\":\"0x49290c1c000000000000000000000000cccf265e641978c683d1a9a58abb1b5f3734649dfe44f8d5e3dd2771876e364fb2c6794493dd7eb2590034367f74f27ddecd7dd2\"}}", .{explain.relay});
+    try std.testing.expectEqual(0, sent.unread);
+    try std.testing.expectEqual(explain.Why.bridge, sent.moves[0].why);
+    try std.testing.expectEqualStrings("0xcccf265e641978c683d1a9a58abb1b5f3734649d", sent.moves[0].credit);
+    // 0xa82ccf951d136a36b9248011cb34ecf057372d52672a5efe71cb8ead12c4898d
+    const locked = try parse(a, "{{\"from\":\"0x44894aeee56c2dd589c1d5c8cb04b87576967f97\",\"to\":\"{s}\",\"value\":\"0x1bc16d674ec800000\",\"data\":\"0x22895118000000000000000000000000000000000000000000000000000000000000008000000000000000000000000000000000000000000000000000000000000000e00000000000000000000000000000000000000000000000000000000000000120e635db81609a91781951f63cd89d008c9249c63ca4dc9214219505719754d0d5000000000000000000000000000000000000000000000000000000000000003099f413294f03b0fefe8c28d781d9495f08c4cb74b1ae45d5a41f9e1635c039068e90fb0600831af0ff1caa2483851a070000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000200100000000000000000000007e2a2fa2a064f693f0a55c5639476d913ff12d050000000000000000000000000000000000000000000000000000000000000060a7a9b6f9cd6446e523f1f6acf321be6f13987eab6e5c4a99f682570ab9ee8df62b3760f1ea5d6b96d36e6ecaf335d37b0232f295e7107ae505abe9a85f306d71844e0b3e79ff6ae7120eb875c9d04ed96ba2af2b163e4773a79454838ae1d0d8\"}}", .{explain.beacon});
+    try std.testing.expectEqual(0, locked.unread);
+    try std.testing.expectEqual(explain.Why.stake, locked.moves[0].why);
+    try std.testing.expectEqualStrings("0x7e2a2fa2a064f693f0a55c5639476d913ff12d05", locked.moves[0].credit);
+}
+test "every failure has a sentence for people" {
+    for ([_]anyerror{ error.NotARequest, error.OtherChain, error.ConflictingData, error.BlindSignature, error.RpcRejected, error.RpcUnavailable, error.InvalidAmount }) |e| {
+        const s = explain.problem(e);
+        try std.testing.expect(s.len > 20 and s[s.len - 1] == '.');
+    }
+}

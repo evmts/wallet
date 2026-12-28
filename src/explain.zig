@@ -62,12 +62,15 @@ pub const names = [_]Name{
 };
 pub fn known(address: Str) ?Name {
     for (names) |n| if (eq(n.address, address)) return n;
+    if (eq(address, relay)) return .{ .address = relay, .name = "Relay" };
+    if (eq(address, beacon)) return .{ .address = beacon, .name = "Ethereum staking" };
     if (eq(address, order.conduit)) return .{ .address = order.conduit, .name = "OpenSea conduit" };
     if (eq(address, order.zone)) return .{ .address = order.zone, .name = "OpenSea" };
     if (eq(address, order.cow)) return .{ .address = order.cow, .name = "CoW Swap" };
     if (eq(address, order.relayer)) return .{ .address = order.relayer, .name = "CoW Swap's token mover" };
     if (eq(address, order.reactor)) return .{ .address = order.reactor, .name = "UniswapX" };
     if (eq(address, order.flow)) return .{ .address = order.flow, .name = "CoW Swap" };
+    if (eq(address, order.drop)) return .{ .address = order.drop, .name = "OpenSea SeaDrop" };
     if (order.market(address)) |n| return .{ .address = n.address, .name = n.name };
     for (trade.routers) |n| if (eq(n.address, address)) return .{ .address = n.address, .name = n.name };
     return null;
@@ -94,15 +97,24 @@ pub const Grant = struct {
         return if (g.kind == .delegate) eq(g.spender, zero) else g.amount == 0 and !g.adds;
     }
 };
+/// Its source is RelayDepository.sol, verified on Sourcify.
+pub const relay = "0x4cd00e387622c35bddb9b4c962c136462338bc31";
+/// Ethereum's own deposit contract.
+pub const beacon = "0x00000000219ab540356cbb839cbe05303d7705fa";
 pub const zero = "0x0000000000000000000000000000000000000000";
 /// `from` is empty when the sender's own assets leave. `id` names one item of a collection. The bytes of transferFrom
 /// are the same for an amount and an item, so `either` waits for the token to tell them apart.
-pub const Move = struct { token: Str = "", from: Str = "", to: Str, amount: u256, id: ?u256 = null, either: bool = false };
+pub const Move = struct { token: Str = "", from: Str = "", to: Str, amount: u256, id: ?u256 = null, either: bool = false, why: Why = .send, credit: Str = "" };
+/// Why assets leave. A bridge or a stake owes something later, and no Ethereum contract enforces it in this request.
+/// `credit` is who gets the bridge's refund or the stake's withdrawals. For a transfer it is empty.
+pub const Why = enum { send, bridge, stake };
 pub const Call = struct { to: Str, value: u256 = 0, data: Str = "0x", odd: bool = false };
 pub const Typed = enum { permit, dai, permit2, transfer_once, order, unread };
 pub const Request = struct {
     from: Str = "",
     calls: []const Call = &.{},
+    /// What a smart account runs when `calls` is one batch that it sends to itself.
+    inside: []const Call = &.{},
     typed: ?Typed = null,
     type_name: Str = "",
     /// Contract that will check the signature.
@@ -231,6 +243,10 @@ fn read(a: A, out: *Lists, c: Call) !void {
         if (d.trades.len == 0 and c.value > 0) try out.moves.append(a, .{ .to = c.to, .amount = c.value });
         return;
     }
+    if (order.mint(a, c.to, c.value, c.data) catch |e| switch (e) {
+        error.BadCalldata => null,
+        else => return e,
+    }) |t| return out.trades.append(a, t);
     // A known router says what the ETH is for.
     const terms = trade.read(a, c.to, c.value, c.data) catch |e| switch (e) {
         error.BadCalldata => null,
@@ -241,12 +257,61 @@ fn read(a: A, out: *Lists, c: Call) !void {
         for (t.permits) |p| try out.grants.append(a, .{ .kind = .permit2, .token = p.token, .spender = p.spender, .amount = p.amount, .expires = p.expires });
         return out.trades.append(a, t);
     }
+    if (deposit(a, c) catch |e| switch (e) {
+        error.BadCalldata => null,
+        else => return e,
+    }) |m| return out.moves.append(a, m);
     if (c.value > 0) try out.moves.append(a, .{ .to = c.to, .amount = c.value });
     if (c.data.len == 2) return;
     readData(a, out, c) catch |e| switch (e) {
         error.BadCalldata => out.unread += 1,
         else => return e,
     };
+}
+/// Money that leaves for something outside this request. The caller is credited when the first word is zero.
+fn deposit(a: A, c: Call) !?Move {
+    if (eq(c.to, relay)) {
+        const eth = is(c.data, "depositNative(address,bytes32)") and c.value > 0;
+        if (!eth and !(is(c.data, "depositErc20(address,address,uint256,bytes32)") and c.value == 0)) return null;
+        _ = try word(c.data, if (eth) 1 else 3);
+        const whom = try who(a, c.data, 0);
+        return .{ .token = if (eth) "" else try who(a, c.data, 1), .to = relay, .amount = if (eth) c.value else try word(c.data, 2), .why = .bridge, .credit = if (eq(whom, zero)) "" else whom };
+    }
+    if (!eq(c.to, beacon) or !is(c.data, "deposit(bytes,bytes,bytes,bytes32)") or c.data.len % 2 != 0) return null;
+    const bytes = try a.alloc(u8, c.data.len / 2 - 1);
+    _ = std.fmt.hexToBytes(bytes, c.data[2..]) catch return null;
+    const to = (try (trade.Abi{ .b = bytes[4..] }).bytes(1)).b;
+    if (to.len != 32) return error.BadCalldata;
+    const v = std.mem.readInt(u256, to[0..32], .big);
+    // The first byte is the kind. Kinds 1 and 2 name an address. Kind 0 is the hash of a key.
+    const kind = v >> 248;
+    return .{ .to = beacon, .amount = c.value, .why = .stake, .credit = if ((kind == 1 or kind == 2) and (v << 8) >> 168 == 0) try addr(a, v) else zero };
+}
+/// The calls in a batch that a smart account sends to itself: ERC-7821 `execute`, or the older `executeBatch`.
+fn own_batch(a: A, c: Call) !?[]const Call {
+    const modern = is(c.data, "execute(bytes32,bytes)");
+    if (!modern and !is(c.data, "executeBatch((address,uint256,bytes)[])")) return null;
+    if (c.data.len % 2 != 0) return null;
+    const bytes = try a.alloc(u8, c.data.len / 2 - 1);
+    _ = std.fmt.hexToBytes(bytes, c.data[2..]) catch return null;
+    const args = trade.Abi{ .b = bytes[4..] };
+    return unpack(a, c.to, args, modern) catch |e| switch (e) {
+        error.BadCalldata => null,
+        else => return e,
+    };
+}
+fn unpack(a: A, self: Str, args: trade.Abi, modern: bool) !?[]const Call {
+    // The first byte of the mode asks for a batch. The second one is zero when any failure stops all of it.
+    if (modern and try args.word(0) >> 240 != 0x0100) return null;
+    const list, const n = try (if (modern) try args.bytes(1) else args).array(0);
+    if (n == 0 or n > 16) return null;
+    const out = try a.alloc(Call, n);
+    for (out, 0..) |*x, i| {
+        const one = try list.at(i);
+        const to = try one.who(a, 0);
+        x.* = .{ .to = if (eq(to, zero)) self else to, .value = try one.word(1), .data = try fmt(a, "0x{x}", .{(try one.bytes(2)).b}) };
+    }
+    return out;
 }
 fn readData(a: A, out: *Lists, c: Call) !void {
     const d = c.data;
@@ -368,12 +433,16 @@ fn request(a: A, v: V, depth: u8) !Request {
         try calls.append(a, try call(a, v));
     }
     const from = get(v, "from");
+    var sender = if (from == .null) "" else try sign.address(a, text(from));
+    // A smart account sends a batch to itself. The sender is then the account, even when nobody says so.
+    const inside: []const Call = if (calls.items.len == 1 and (sender.len == 0 or eq(sender, calls.items[0].to))) try own_batch(a, calls.items[0]) orelse &.{} else &.{};
+    if (inside.len > 0) sender = calls.items[0].to;
     // A batch can hold more than the order, so only a lone call is read as one.
     if (calls.items.len == 1 and out.grants.items.len == 0 and out.unread == 0) {
         const c = calls.items[0];
-        if (try order.sells(a, c.to, c.value, c.data)) |orders| return .{ .from = if (from == .null) "" else try sign.address(a, text(from)), .calls = calls.items, .checker = order.flow, .orders = orders };
+        if (try order.sells(a, c.to, c.value, c.data)) |orders| return .{ .from = sender, .calls = calls.items, .checker = order.flow, .orders = orders };
     }
-    for (calls.items) |c| try read(a, &out, c);
+    for (if (inside.len > 0) inside else calls.items) |c| try read(a, &out, c);
     var grants: std.ArrayList(Grant) = .empty;
     var replaced: std.ArrayList(Grant) = .empty;
     for (out.grants.items, 1..) |g, i| {
@@ -382,7 +451,7 @@ fn request(a: A, v: V, depth: u8) !Request {
         } else false;
         try (if (again) &replaced else &grants).append(a, g);
     }
-    return .{ .from = if (from == .null) "" else try sign.address(a, text(from)), .calls = calls.items, .grants = grants.items, .replaced = replaced.items, .moves = out.moves.items, .trades = out.trades.items, .cancels = out.cancels, .cancels_all = out.all, .canceler = out.canceler, .unread = out.unread };
+    return .{ .from = sender, .calls = calls.items, .inside = inside, .grants = grants.items, .replaced = replaced.items, .moves = out.moves.items, .trades = out.trades.items, .cancels = out.cancels, .cancels_all = out.all, .canceler = out.canceler, .unread = out.unread };
 }
 
 const Field = struct { Str, Str };

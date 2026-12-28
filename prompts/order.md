@@ -8,6 +8,8 @@ Recognize a CoW Protocol order by the settlement contract, name, version and exa
 
 Recognize a UniswapX V2 Dutch order by Permit2, the exact types and the V2 reactor. The reactor builds the permit from the order, so the token, amount, nonce, deadline and reactor must be the same in both. Its cosigner can only improve the amounts, so the lower end of each output is a promise.
 
+Recognize a mint on OpenSea's SeaDrop contract by address. It pays the ETH that comes with the call and asks a collection for a number of new items. SeaDrop does not check that they arrive, so mark the trade as asking only. The zero address as minter means the sender.
+
 ## Tests first
 
 Use orders that were filled on Ethereum and whose hash matches the receipt. Check the signer, the item, the lowest amount that reaches the signer and the full price for a buyer. Check that an offer for any item takes its item number from the call, and that a fee on an accepted offer comes out of the payment. Each order in a cart takes the item number that names its own position. A cart skips an order that somebody else already took, so mark its trades as uncertain. Damaged calls must return an error or a bounded result, and must never crash.

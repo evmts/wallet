@@ -721,9 +721,10 @@ const Run = struct {
     }
     /// An unread request often names the tokens that it moves. Let its destination use them, so that it can run.
     fn guess(r: *Run, c: anytype) !void {
-        if (!r.lend or r.req.unread == 0) return;
+        if (!r.lend) return;
         const a = r.a;
-        for (r.req.calls) |x| {
+        for (r.req.moves) |m| if (m.why != .send and m.token.len > 0 and r.holds(m) and !r.asks(.erc20, m.token, m.to)) try r.lent.append(a, .{ .kind = .erc20, .token = m.token, .spender = m.to });
+        if (r.req.unread > 0) for (r.req.calls) |x| {
             const known_trade = for (r.req.trades) |t| {
                 if (eq(t.router, x.to) and t.unread == 0) break true;
             } else false;
@@ -756,7 +757,7 @@ const Run = struct {
                 try r.learn(c, f);
                 if (r.token(f).slot.len > 0) try r.lent.append(a, .{ .kind = .erc20, .token = f, .spender = x.to });
             }
-        }
+        };
         if (r.lent.items.len > 0) try r.limits.append(a, "The practice wallet let this contract use the tokens that the request names. A real wallet needs an earlier approval for that");
     }
     /// Some routers bury the minimum in data for one of many adapters. Find a number near the result, then test it.
@@ -1395,7 +1396,8 @@ const Run = struct {
             const t = r.req.trades[0];
             var in: Str = "";
             for (t.pays) |p| out = r.join(out, if (p.id) |id| r.piece(p.token, id, p.most) else r.show(p.token, p.most));
-            for (t.gains) |g| in = r.join(in, if (g.id) |id| r.piece(g.token.?, id, g.least.?) else r.show(g.token.?, g.least.?));
+            for (t.gains) |g| in = r.join(in, if (g.id) |id| r.piece(g.token.?, id, g.least.?) else if (t.asks) r.print("{d} {s} item{s}", .{ g.least.?, r.symbol(g.token.?), if (g.least.? == 1) "" else "s" }) else r.show(g.token.?, g.least.?));
+            if (t.asks and out.len == 0) return r.print("Asks for {s}", .{in});
             if (r.req.trades.len > 1) {
                 // A cart: what it can cost in total, and how many orders it holds.
                 var due: std.ArrayList(trade.Pay) = .empty;
@@ -1451,8 +1453,11 @@ const Run = struct {
         return true;
     }
     fn gained(r: *Run, address: Str) u256 {
-        for (r.changes.items) |x| if (!x.lost and eq(x.token, address)) return x.amount;
-        return 0;
+        var sum: u256 = 0;
+        for (r.changes.items) |x| if (!x.lost and eq(x.token, address)) {
+            sum +|= x.amount;
+        };
+        return sum;
     }
     const Verdict = enum { fair, posing, unread, loose, elsewhere, unproven, nothing };
     /// Compare what a trade did with what its router enforces. The price can move. The limits cannot.
@@ -1505,6 +1510,10 @@ const Run = struct {
             };
             if (!ran) {
                 if (one == 0) loose = true else bound = true;
+                if (t.asks) {
+                    try r.now.append(a, unchecked);
+                    continue;
+                }
                 if (t.maybe and g.id == null) {
                     var given: Str = "";
                     for (t.pays) |p| given = r.join(given, if (p.id) |id| r.piece(p.token, id, p.most) else r.show(p.token, p.most));
@@ -1558,6 +1567,10 @@ const Run = struct {
                 bound = true;
                 continue;
             }
+            if (t.asks and got >= least) {
+                try r.now.append(a, unchecked);
+                continue;
+            }
             if (t.goods and least == got) {
                 try r.now.append(a, "The order is all or nothing. You get exactly this, or it fails");
                 continue;
@@ -1596,6 +1609,7 @@ const Run = struct {
         }
         return .fair;
     }
+    const unchecked = "The collection creates these items. The mint contract does not check that they arrive";
     /// The enforced minimum, read from the request or found by testing.
     fn floor(r: *Run, g: trade.Gain) ?u256 {
         // The test covers one trade. It says nothing about a second one.
@@ -1683,12 +1697,30 @@ const Run = struct {
             vague = true;
             try r.warnings.append(a, r.print("The contract did not report that {s} moved. It did something else.", .{r.cargo(m)}));
         };
+        const parked = for (r.req.moves) |m| {
+            if (m.why != .send) break m;
+        } else null;
+        var astray = false;
+        if (!failed) for (r.req.moves) |m| if (m.why != .send) {
+            vague = true;
+            const own = m.credit.len == 0 or (r.owner.len > 0 and r.mine(m.credit) and !(r.practice != null and r.req.from.len == 0));
+            const unsure = r.owner.len == 0 or (r.practice != null and r.req.from.len == 0);
+            if (m.why == .bridge) {
+                try r.warnings.append(a, "Relay pays you later, usually on another chain. The request holds an order number, not the amount, the chain or the address. No contract on Ethereum makes Relay pay. Compare all three with the site.");
+                if (!own) try r.warnings.append(a, if (unsure) r.print("The deposit is in the name of {s}. Check that this is your address.", .{m.credit}) else r.print("The deposit is in the name of {s}, not yours. A refund could go there.", .{m.credit}));
+            } else if (eq(m.credit, ex.zero)) try r.warnings.append(a, "Withdrawals from this stake belong to a key, not to an address. Field cannot tell whose key it is.") else {
+                if (!own) try r.warnings.append(a, if (unsure) r.print("Withdrawals from this stake go to {s}. Check that this is your address.", .{m.credit}) else r.print("Withdrawals from this stake go to {s}, not to you.", .{m.credit}));
+                try r.warnings.append(a, "If this validator already exists, its first withdrawal address counts, not the one in this request. Field cannot check that.");
+            }
+            if (m.why == .stake) try r.ends.append(a, "The ETH comes back only after the validator leaves the network. Nobody can cancel the deposit");
+            astray = astray or (!own and !unsure and !eq(m.credit, ex.zero));
+        };
         const foreign = !ran and r.req.canceler.len > 0 and r.req.from.len > 0 and !eq(r.req.canceler, r.req.from);
         if (foreign) vague = true;
         const unread = r.req.unread > 0 or failed or vague;
         const deal: Verdict = if (r.req.trades.len > 0 and !failed) try r.judge(ran) else .fair;
-        const risk: Risk = if (open != null or r.survives != null) .open else if (unread) .unclear else if (deal == .loose or deal == .elsewhere or deal == .unproven or deal == .posing) .bad_trade else if (deal == .unread or deal == .nothing) .unclear else if (live > 0) .limited else .clear;
-        if (live == 0 and (r.req.unread > 0 or failed or r.grants.items.len == 0) and r.survives == null) try r.stays.append(a, if (failed and r.req.unread == 0) "Field could not test what stays, because the request failed" else if (unread) "Field found no token approval, but it could not read all of this request" else if (r.before) "This request adds no permission" else "Nothing. No permission stays behind");
+        const risk: Risk = if (open != null or r.survives != null) .open else if (astray and r.req.unread == 0) .bad_trade else if (unread) .unclear else if (deal == .loose or deal == .elsewhere or deal == .unproven or deal == .posing) .bad_trade else if (deal == .unread or deal == .nothing) .unclear else if (live > 0) .limited else .clear;
+        if (live == 0 and (r.req.unread > 0 or failed or r.grants.items.len == 0) and r.survives == null) try r.stays.append(a, if (failed and r.req.unread == 0) "Field could not test what stays, because the request failed" else if (r.req.unread == 0 and parked != null) "This request adds no permission" else if (unread) "Field found no token approval, but it could not read all of this request" else if (r.before) "This request adds no permission" else "Nothing. No permission stays behind");
         for (r.req.replaced) |g| if (!g.off() and ex.known(g.spender) == null and for (r.grants.items) |x| {
             if (eq(x.token, g.token) and eq(x.spender, g.spender) and x.off()) break true;
         } else false) try r.warnings.append(a, r.print("An earlier call lets {s} take your {s}, and a later one ends that. If your wallet sends the calls one by one, it can act in between.", .{ r.name(g.spender), r.symbol(g.token) }));
@@ -1704,7 +1736,8 @@ const Run = struct {
         } else if (r.req.typed != null and r.req.unread > 0) "Field cannot read this signature. Do not sign what you cannot read" else if (foreign) r.print("Cancels nothing. Only {s} can cancel this order", .{r.name(r.req.canceler)}) else if (failed) "This request failed in rehearsal" else if (unread) if (r.req.unread == 0 and r.grants.items.len > 0) r.print("Asks to end access for {s}. Field could not check that it works", .{r.name(r.grants.items[0].spender)}) else "Field cannot fully read this request" else if (r.grants.items.len > 0) r.print("Ends access for {s}", .{r.name(r.grants.items[0].spender)}) else if (r.req.moves.len == 1 and r.req.moves[0].token.len == 0 and eq(r.req.moves[0].to, sign.weth)) r.print("Turns {s} into WETH. Nothing stays behind", .{r.show("", r.req.moves[0].amount)}) else if (ends_orders and r.req.moves.len == 0) (if (r.req.cancels_all) "Cancels every marketplace order you signed so far. Nothing stays behind" else r.print("Cancels {d} marketplace order{s}. Nothing stays behind", .{ r.req.cancels, if (r.req.cancels == 1) "" else "s" })) else if (r.req.moves.len > 0) r.sends() else "Moves assets once. Nothing stays behind";
         const traded = r.req.trades.len > 0 and !failed and r.req.unread == 0 and r.survives == null;
         const late: u64 = if (failed) r.overdue() else 0;
-        const headline = if (late > 0) r.print("This request ran out on {s}. Go back to the site and start again", .{until(a, late)}) else if (!traded) permission else if (live > 0 and std.mem.startsWith(u8, permission, "Lets ")) r.print("{s}, and lets {s}", .{ r.exchange(false), permission[5..] }) else if (live > 0 or vague) permission else switch (deal) {
+        const lone = if (parked != null and r.req.moves.len == 1 and r.req.trades.len == 0 and live == 0 and !failed and r.req.unread == 0 and r.survives == null) parked else null;
+        const headline = if (lone) |m| (if (m.why == .bridge and astray) r.print("Sends {s} to Relay in the name of {s}", .{ headlineAmount(a, r.cargo(m)), r.name(m.credit) }) else if (m.why == .bridge) r.print("Sends {s} to Relay. The request does not say what you get", .{headlineAmount(a, r.cargo(m))}) else if (astray) r.print("Stakes {s}, but {s} gets the withdrawals", .{ r.cargo(m), r.name(m.credit) }) else r.print("Stakes {s}. It stays locked until the validator leaves", .{r.cargo(m)})) else if (late > 0) r.print("This request ran out on {s}. Go back to the site and start again", .{until(a, late)}) else if (!traded) permission else if (live > 0 and std.mem.startsWith(u8, permission, "Lets ")) r.print("{s}, and lets {s}", .{ r.exchange(false), permission[5..] }) else if (live > 0 or vague) permission else switch (deal) {
             .fair => r.print("{s}. Nothing {s}stays behind", .{ r.exchange(true), if (r.before) "new " else "" }),
             .posing => r.print("{s}. This is not the real {s}", .{ r.exchange(true), r.posed }),
             .unread => r.print("{s}. Field could not read the minimum", .{r.exchange(true)}),
@@ -1748,7 +1781,7 @@ const Run = struct {
             if (risk == .limited) try r.limits.append(a, "Field did not compare the limit with how many tokens exist. Rehearse the request to check it");
         }
         var report = Report{ .headline = headline, .risk = risk, .warnings = r.warnings.items, .now = r.now.items, .stays = r.stays.items, .ends = r.ends.items, .steps = r.steps.items, .limits = r.limits.items, .parties = r.parties.items, .trades = try r.deals(), .changes = try r.moves(), .source = source, .block = r.block };
-        if (r.grants.items.len == 1 and r.req.calls.len == 1 and r.req.grants.len == 1 and (r.grants.items[0].kind == .erc20 or r.grants.items[0].kind == .permit2) and live == 1) for (r.tokens.items) |t| if (eq(t.address, r.grants.items[0].token)) {
+        if (r.grants.items.len == 1 and r.req.calls.len == 1 and r.req.inside.len == 0 and r.req.grants.len == 1 and (r.grants.items[0].kind == .erc20 or r.grants.items[0].kind == .permit2) and live == 1) for (r.tokens.items) |t| if (eq(t.address, r.grants.items[0].token)) {
             report.decimals = t.decimals;
             report.symbol = r.symbol(t.address);
         };
@@ -1979,7 +2012,7 @@ fn rehearse(a: A, c: anytype, given: ex.Request, owner: Str, practice: ?sign.Pra
         else => return e,
     };
     try r.guess(c);
-    for (req.calls) |x| if (eq(x.to, sign.weth)) try r.learn(c, x.to);
+    for ([_][]const ex.Call{ req.calls, req.inside }) |list| for (list) |x| if (eq(x.to, sign.weth)) try r.learn(c, x.to);
     if (req.typed) |t| if (t == .permit2 or t == .transfer_once) try r.learn(c, ex.permit2);
     for (r.grants.items) |*g| if (g.token.len > 0) {
         const t = r.token(g.token);

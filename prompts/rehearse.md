@@ -8,6 +8,10 @@ For a swap, give the practice wallet the tokens and approvals that a site asks f
 
 A transfer of an item names the item and the receiver. If the contract does not log that the item moved, it did something else, so do not call it checked. When the sender moves somebody else's assets, say whose. An order that already ended is never described as live, and a message for another signer than the given address says so. A price of almost nothing for an item is called out.
 
+For a mint, count the items that arrive and say that the mint contract does not check them. Offer no lower limit for an approval inside a batch, because Field cannot rewrite those bytes.
+
+A bridge deposit or a stake depends on something outside the transaction, so it is never fine. Say what the request leaves open. When the credit or the withdrawals go to another known address, call it out. When the sender is unknown, ask the person to check the address. An existing validator keeps its first withdrawal address, so say that too.
+
 ## Tests first
 
 Replay recorded Ethereum replies and check each step from balances, not from a call's success flag. Check that an exact limit holds, an unlimited approval reaches later deposits, an approval of zero ends access, and a signed permit survives an approval of zero. Check that an approval which a trade uses up is refused afterwards, and that a token which logs an old approval again adds no permission. A failed or skipped step must never be described as safe.

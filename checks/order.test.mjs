@@ -431,6 +431,19 @@ test("an item sent to somebody else in the same batch as a trade is called out",
   says(report.warnings, /0x111111…1111 #9 goes to 0x4444444444444444444444444444444444444444, not to you/)
 })
 
+test("a mint says what it asks for and that nobody checks the delivery", async () => {
+  const DROP = "0x00005ea00ac477b1030ce78506496e8c2de24bf5"
+  const mint = (minter = ZERO, value = ETHER, count = 3) => JSON.stringify({ from: me, to: DROP, value: "0x" + value.toString(16), data: "0x161ac21f" + [APES, market, minter, count].map(word).join("") })
+  const { report, code } = await read(mint())
+  assert.equal(code, 0, report.headline)
+  assert.equal(report.headline, "Gives 1 ETH for 3 0x111111…1111 items. Nothing stays behind")
+  says(report.now, /does not check that they arrive/)
+  assert.equal((await read(mint(ZERO, 0n))).report.headline, "Asks for 3 0x111111…1111 items. Nothing stays behind")
+  assert.equal((await read(mint(me))).code, 0)
+  assert.equal((await read(mint(thief))).code, 5)
+  assert.equal((await read(mint(ZERO, ETHER, 0))).code, 4)
+})
+
 test("damaged order data is never read as fine", async () => {
   const data = JSON.parse(buy(order([ape()], [eth(me, ETHER)]), { value: ETHER }))
   for (const cut of [10, 74, 500, data.data.length - 64 * 9]) {

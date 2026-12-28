@@ -342,6 +342,29 @@ fn auction(a: A, v: V) !?[]const Order {
         .filler = reactor,
     }});
 }
+/// OpenSea's mint contract. Its source is SeaDrop.sol in ProjectOpenSea/seadrop.
+pub const drop = "0x00005ea00ac477b1030ce78506496e8c2de24bf5";
+/// A mint pays the ETH that comes with it and asks the collection for a number of new items.
+pub fn mint(a: A, to: Str, value: u256, data: Str) E!?trade.Terms {
+    if (!eq(to, drop) or data.len < 10 + 4 * 64 or data.len % 2 != 0) return null;
+    const bytes = try a.alloc(u8, data.len / 2 - 1);
+    _ = std.fmt.hexToBytes(bytes, data[2..]) catch return error.BadCalldata;
+    const stage = "(uint256,uint256,uint256,uint256,uint256,uint256,uint256,bool)";
+    if (!is(bytes, "mintPublic(address,address,address,uint256)") and !is(bytes, "mintSigned(address,address,address,uint256," ++ stage ++ ",uint256,bytes)") and
+        !is(bytes, "mintAllowList(address,address,address,uint256," ++ stage ++ ",bytes32[])")) return null;
+    const x = Abi{ .b = bytes[4..] };
+    const count = try x.word(3);
+    const minter = try x.who(a, 2);
+    if (count == 0) return error.BadCalldata;
+    return .{
+        .router = drop,
+        .pays = if (value == 0) &.{} else try a.dupe(trade.Pay, &.{.{ .token = "", .most = value }}),
+        // The zero address stands for the sender.
+        .gains = try a.dupe(trade.Gain, &.{.{ .token = try x.who(a, 0), .least = count, .to = if (eq(minter, none)) "" else minter }}),
+        .goods = true,
+        .asks = true,
+    };
+}
 /// The orders in a signature request. Null when the message is not exactly an order that Field knows.
 pub fn typed(a: A, v: V) !?[]const Order {
     const domain = rpc.get(v, "domain");
