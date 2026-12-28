@@ -65,7 +65,7 @@ In the Mac app, the same command is `Field.app/Contents/MacOS/field explain`.
 | ETH and token transfers, WETH deposits, revocations | Runs once and compares balances |
 | `wallet_sendCalls` | Runs all calls together, then rehearses up to four permissions |
 | EIP-7702 delegation, Permit2 batches and orders | Explains what can be read. Says that it was not tested |
-| Anything else | Runs it once, reports any approval it finds, and says that it could not read the request |
+| Anything else, such as a swap | Runs it once, reports any approval it finds, and says that it could not read the request. A swap needs your tokens and approvals, so rehearse it with `--as` and your address |
 
 | Exit status | Meaning |
 | --- | --- |

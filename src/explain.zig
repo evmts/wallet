@@ -97,7 +97,7 @@ pub fn problem(e: anyerror) Str {
         error.UnreadPart => "Field cannot read part of this request, so it cannot change the amount safely.",
         error.NothingToLimit => "This request has no token approval that a limit could change.",
         error.InvalidAmount => "Enter a limit such as 100 or 25.5, within the token's decimals.",
-        error.RpcRejected => "The endpoint refused the simulation. Set FIELD_EXECUTION to an Ethereum endpoint with eth_simulateV1.",
+        error.RpcRejected => "The endpoint refused the simulation. The address may not hold enough ETH for this request, or the endpoint may not support eth_simulateV1. To change the endpoint, set FIELD_EXECUTION.",
         error.RpcUnavailable, error.Transport => "Could not reach the Ethereum endpoint. Nothing was sent. Try again.",
         error.WrongNetwork => "The endpoint is not Ethereum mainnet.",
         error.BadSimulation, error.BadResponse => "The endpoint returned an incomplete simulation. Nothing was sent. Try again.",

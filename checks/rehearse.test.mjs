@@ -106,6 +106,8 @@ async function field(t, args, fault = {}) {
     else if (method === "eth_chainId") reply = { result: fault.chain ?? "0x1" }
     else if (method === "eth_getCode") reply = { result: fault.code === undefined ? "0x6000" : fault.code }
     else if (method === "eth_call") reply = { result: "0x" + word(6) }
+    else if (method === "eth_simulateV1" && fault.burns && params[0].blockStateCalls.some((x) => x.calls.some((c) => !c.gas)))
+      reply = { error: { code: -38013, message: "intrinsic gas too low" } }
     else if (method === "eth_simulateV1") reply = { result: simulate(fault, params[0], seen) }
     else reply = { error: { code: -32601, message: "Unexpected " + method } }
     res.setHeader("Content-Type", "application/json")
@@ -305,6 +307,18 @@ test("a limit that Field cannot judge is not called limited", async (t) => {
   assert.equal(clock.json.rehearsed, false)
   const nonce = await field(t, ["--offline", "--json", JSON.stringify({ to: address(1), authorizationList: [{ chainId: "0x1", address: address(0), nonce: "0x9" }] })])
   assert.equal(nonce.code, 4)
+})
+
+test("a token that burns all gas on a refusal, as USDT does, can still be rehearsed", async (t) => {
+  const { report, code } = await field(t, ["--json", request(approve(app, MAX))], { burns: true })
+  assert.equal(code, 3)
+  assert.deepEqual(report.steps.map((x) => x.outcome), ["done", "taken", "taken", "refused"])
+})
+
+test("a request that fails in the practice wallet says what to try next", async (t) => {
+  const { report, code } = await field(t, ["--json", request("0x3593564c" + word(0))])
+  assert.equal(code, 4)
+  assert.match(report.steps[0].result, /Rehearse with your own address/)
 })
 
 test("a missing code reply or a short block is never silent", async (t) => {

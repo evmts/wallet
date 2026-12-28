@@ -51,6 +51,8 @@ const Sim = struct {
     out: std.ArrayList(u8) = .empty,
     blocks: usize = 0,
     calls: usize = 0,
+    /// Old tokens such as USDT burn all the gas of a refused call. A limit leaves some for the next call.
+    gas: u32 = 4_000_000,
     /// Calls sent in each finished block, to compare with the reply.
     sent: std.ArrayList(usize) = .empty,
     fn block(s: *Sim, time: u64, funds: []const Fund) !void {
@@ -72,7 +74,7 @@ const Sim = struct {
         s.calls = 0;
     }
     fn call(s: *Sim, from: Str, to: Str, value: u256, data: Str) !void {
-        try s.out.print(s.a, "{s}{{\"from\":\"{s}\",\"to\":\"{s}\",\"value\":\"0x{x}\",\"data\":\"{s}\"}}", .{ if (s.calls == 0) "" else ",", from, to, value, data });
+        try s.out.print(s.a, "{s}{{\"from\":\"{s}\",\"to\":\"{s}\",\"value\":\"0x{x}\",\"gas\":\"0x{x}\",\"data\":\"{s}\"}}", .{ if (s.calls == 0) "" else ",", from, to, value, s.gas, data });
         s.calls += 1;
     }
     fn run(s: *Sim, c: anytype) ![]const Block {
@@ -267,6 +269,13 @@ const Run = struct {
             try r.warnings.append(r.a, r.print("{s} is an ordinary account, not an app. Whoever holds its key gets this access. Sites have no reason to ask for it.", .{r.name(g.spender)}));
     }
 
+    /// The request itself may use as much gas as Ethereum allows for one transaction, rounded down.
+    fn ask(r: *Run, s: *Sim) !void {
+        const usual = s.gas;
+        s.gas = 16_000_000;
+        for (r.req.calls) |x| try s.call(r.owner, x.to, x.value, x.data);
+        s.gas = usual;
+    }
     /// Run the request once. Balances and events decide what happened, not the decoder.
     fn confirm(r: *Run, c: anytype) !void {
         const a = r.a;
@@ -288,14 +297,14 @@ const Run = struct {
         for (r.tokens.items) |t| try s.call(r.owner, t.address, 0, balance);
         for (r.tokens.items) |t| if (t.nft and t.nft_owner.len > 0) try s.call(t.nft_owner, t.address, 0, try encode(a, "transferFrom(address,address,uint256)", &.{ int(t.nft_owner), int(r.owner), t.nft_id }));
         const lead = s.calls;
-        for (r.req.calls) |x| try s.call(r.owner, x.to, x.value, x.data);
+        try r.ask(&s);
         for (r.tokens.items) |t| try s.call(r.owner, t.address, 0, balance);
         const got = (try s.run(c))[0];
         r.block = got.number;
         r.time = got.time;
         const mine = got.calls[lead .. lead + r.req.calls.len];
         for (mine) |x| if (!x.ok) {
-            const why = if (r.practice != null) "It failed. The practice wallet may lack what this request needs. Rehearse with your own address." else "It would fail with this address's current balances.";
+            const why = if (r.practice != null) "It failed. The practice wallet may lack what this request needs. Rehearse with your own address." else "It would fail for this address right now. A deadline may have passed, or a balance or an earlier approval is missing.";
             return r.step("Now", "You confirm", why, .failed);
         };
         for (r.tokens.items[0..watch], 0..) |t, i| {
@@ -480,7 +489,7 @@ const Run = struct {
                 error.NoSeparator => return r.step("Later", r.print("{s} submits your signature", .{who}), "Not tested. The contract does not publish a signing domain", .skipped),
                 else => return e,
             };
-        } else for (r.req.calls) |x| try s.call(r.owner, x.to, x.value, x.data);
+        } else try r.ask(&s);
         const acted = s.calls;
         try s.call(r.owner, g.token, 0, balance);
         // Later: take what is there now.
@@ -550,7 +559,7 @@ const Run = struct {
         try s.block(0, &.{});
         try s.call(t.nft_owner, g.token, 0, lend);
         if (g.off()) try s.call(r.owner, g.token, 0, try encode(a, "setApprovalForAll(address,bool)", &.{ int(g.spender), 1 }));
-        for (r.req.calls) |x| try s.call(r.owner, x.to, x.value, x.data);
+        try r.ask(&s);
         for ([_]u64{ 30, 60, 61 }, 0..) |n, i| {
             try s.block(r.time + n * day, &.{});
             if (i > 0) try s.call(sink, g.token, 0, back);
@@ -682,7 +691,7 @@ const Run = struct {
                 else => if (g.kind == .permit2 and !far(g.expires)) r.print("Lets {s} take all your {s} until {s}", .{ r.name(g.spender), r.symbol(g.token), until(a, g.expires) }) else r.print("Lets {s} take all your {s}, now and later", .{ r.name(g.spender), r.symbol(g.token) }),
             },
             else => if (g.kind == .nft) r.print("Lets {s} move one {s}", .{ r.name(g.spender), r.symbol(g.token) }) else if (g.adds) r.print("Raises the {s} limit of {s}", .{ r.symbol(g.token), r.name(g.spender) }) else r.print("Lets {s} take up to {s}", .{ r.name(g.spender), r.show(g.token, g.amount) }),
-        } else if (r.req.typed != null and r.req.unread > 0) "Field cannot read this signature. Do not sign what you cannot read" else if (failed) "This request failed in rehearsal" else if (unread) "Field cannot fully read this request" else if (r.grants.items.len > 0) r.print("Ends access for {s}", .{r.name(r.grants.items[0].spender)}) else if (r.req.moves.len == 1 and r.req.moves[0].token.len == 0 and eq(r.req.moves[0].to, sign.weth)) r.print("Turns {s} into WETH. Nothing stays behind", .{r.show("", r.req.moves[0].amount)}) else if (r.req.moves.len == 1) r.print("Sends {s}. Nothing stays behind", .{r.show(r.req.moves[0].token, r.req.moves[0].amount)}) else "Moves assets once. Nothing stays behind";
+        } else if (r.req.typed != null and r.req.unread > 0) "Field cannot read this signature. Do not sign what you cannot read" else if (failed) "This request failed in rehearsal" else if (unread) if (r.req.unread == 0 and r.grants.items.len > 0) r.print("Asks to end access for {s}. Field could not check that it works", .{r.name(r.grants.items[0].spender)}) else "Field cannot fully read this request" else if (r.grants.items.len > 0) r.print("Ends access for {s}", .{r.name(r.grants.items[0].spender)}) else if (r.req.moves.len == 1 and r.req.moves[0].token.len == 0 and eq(r.req.moves[0].to, sign.weth)) r.print("Turns {s} into WETH. Nothing stays behind", .{r.show("", r.req.moves[0].amount)}) else if (r.req.moves.len == 1) r.print("Sends {s}. Nothing stays behind", .{r.show(r.req.moves[0].token, r.req.moves[0].amount)}) else "Moves assets once. Nothing stays behind";
         for (r.req.moves) |m| {
             const listed = for (r.parties.items) |p| {
                 if (eq(p.address, m.to)) break true;
