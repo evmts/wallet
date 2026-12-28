@@ -8,7 +8,7 @@ Paste a request that a site sent to any Ethereum wallet. Field runs it on curren
 
 ```sh
 git clone https://github.com/evmts/wallet.git field && cd field
-zig build explain
+mkdir -p zig-out/bin && zig build-exe src/cli.zig -lc -lcurl -femit-bin=zig-out/bin/field-explain
 zig-out/bin/field-explain --example
 ```
 
@@ -79,6 +79,7 @@ In the Mac app, the same command is `Field.app/Contents/MacOS/field explain`.
 | `wallet_sendCalls` | Runs all calls together, then rehearses up to four permissions |
 | EIP-7702 delegation, Permit2 batches and orders | Explains what can be read. Says that it was not tested |
 | Swap | Gives the practice wallet the tokens and approvals first, runs the swap, then tests the minimum and tries any permission that is left. See [Swaps](#swaps) |
+| Marketplace order on OpenSea and other Seaport sites | States what you give, the lowest amount that reaches you, who else is paid and until when anybody can accept it. An order that brings you nothing is called a gift. A restricted order names who must approve the buyer, and a bulk signature lists every order. A purchase or a cart is run, and a cancellation is counted |
 | Anything else | Runs it once, reports any approval it finds, and says that it could not read the request. If it needs your tokens or approvals, rehearse it with `--as` and your address |
 
 | Exit status | Meaning |
@@ -87,7 +88,7 @@ In the Mac app, the same command is `Field.app/Contents/MacOS/field explain`.
 | 2 | The request was not read or not rehearsed. This does not mean that it is safe |
 | 3 | The spender can take everything |
 | 4 | Field could not fully read the request, or the request failed |
-| 5 | The trade has almost no minimum, buys a token that borrows a known name, or pays an address that may not be yours |
+| 5 | The trade has almost no minimum, buys a token that borrows a known name, gives something away, or pays an address that may not be yours |
 
 ### Swaps
 
@@ -247,7 +248,7 @@ With the factory dependencies installed, run `bun run compile` and then
 `bun run bench` from the repository root. This plans the default wallet without
 running an agent or opening the wallet. It compares a separate record check
 followed by preview with the CLI's combined verification and preview. Both
-paths check every record and must produce the same 43 reused actions.
+paths check every record and must produce the same 46 reused actions.
 If a check fails, confirm that prompts, product, records and digest match.
 
 The JSON includes raw wall and process CPU milliseconds per plan, medians and
@@ -257,13 +258,13 @@ comparisons. Compare runs on the same machine and Node version.
 
 ## Tested behavior
 
-The [replay tests](checks/factory.test.mjs) compare generated Zig files with the committed modules. Changing only the title regenerates one module and reuses the other 42. The [seed tests](checks/cache-format.test.mjs) reject a mismatched format or factory version. The [approval tests](checks/rehearse.test.mjs) and [swap tests](checks/trade.test.mjs) run `field explain` against a loopback chain whose tokens and routers misbehave. They need Zig 0.17.1 on your `PATH`.
+The [replay tests](checks/factory.test.mjs) compare generated Zig files with the committed modules. Changing only the title regenerates one module and reuses the other 45. The [seed tests](checks/cache-format.test.mjs) reject a mismatched format or factory version. The [approval tests](checks/rehearse.test.mjs) and [swap tests](checks/trade.test.mjs) run `field explain` against a loopback chain whose tokens and routers misbehave. The [order tests](checks/order.test.mjs) sign away items for nothing in several ways. They need Zig 0.17.1 on your `PATH`.
 
 Run the linked tests from the repository root after installing dependencies.
 
 ```sh
 bun run compile
-node --test --test-concurrency=1 checks/cache-format.test.mjs checks/factory.test.mjs checks/rehearse.test.mjs checks/trade.test.mjs
+node --test --test-concurrency=1 checks/cache-format.test.mjs checks/factory.test.mjs checks/rehearse.test.mjs checks/trade.test.mjs checks/order.test.mjs
 ```
 
 If you change a linked test, update this page in the same change. [How Smithers checks the links](https://github.com/smithersai/action/blob/2c1ef951d3fdb397325333f7c3a26429e5a315af/docs/impact.md)

@@ -16,7 +16,7 @@ function separate() {
 }
 const combined = () => previewSteps({ ...args, verifyAll: true })
 const expected = await separate()
-assert.equal(expected.length, 43)
+assert.equal(expected.length, 46)
 assert(expected.every((row) => row.status === "reuse"), "Expected the recorded product")
 assert.deepEqual(await combined(), expected)
 
