@@ -1,0 +1,19 @@
+const std = @import("std");
+const cli = @import("cli.zig");
+const rehearse = @import("rehearse.zig");
+test "untested steps stay visible in plain text" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const step = rehearse.Step{ .when = "Later", .what = "Somebody takes it", .result = "Not tested", .outcome = .skipped };
+    const text = try cli.words(arena.allocator(), .{ .headline = "Headline", .risk = .unclear, .source = "Source.", .steps = &.{step} }, "");
+    try std.testing.expect(std.mem.startsWith(u8, text, "Headline\nNOT FULLY CHECKED\n"));
+    try std.testing.expect(std.mem.indexOf(u8, text, "UNKNOWN Not tested") != null);
+}
+test "help lists every option and exit status" {
+    for ([_][]const u8{ "--as", "--limit", "--offline", "--json", "--example", "--example-swap", "Exit status", "5 the trade" }) |x| try std.testing.expect(std.mem.indexOf(u8, cli.help, x) != null);
+}
+test "a questionable trade has its own label and the swap example is an option" {
+    try std.testing.expectEqualStrings("CHECK THIS TRADE", cli.level(.bad_trade));
+    try std.testing.expectEqualStrings("--example-swap", (try cli.options(&.{"--example-swap"})).source);
+    try std.testing.expectError(error.Usage, cli.options(&.{ "--example-swap", "--example" }));
+}

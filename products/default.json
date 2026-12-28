@@ -10,6 +10,7 @@
     "sign": "src/sign.zig",
     "node": "src/node.zig",
     "ethereum": "src/ethereum.zig",
+    "trade": "src/trade.zig",
     "explain": "src/explain.zig",
     "rehearse": "src/rehearse.zig",
     "mcp": "src/mcp.zig",

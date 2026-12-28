@@ -27,7 +27,19 @@ Rehearsal
                        REFUSED Refused
 ```
 
-This output is shortened. The full output also says what stays, how to end it and which addresses to compare. The terminal command needs Zig 0.17.1. On Linux it also needs the libcurl development package, such as `libcurl4-openssl-dev`. It has no account, key or wallet to set up. The Mac app has the same rehearsal in a window.
+A swap can leave a permission behind too. `zig-out/bin/field-explain --example-swap` rehearses a 100 USDC swap on Uniswap:
+
+```text
+Swaps 100 USDC, and lets Uniswap Universal Router take all your USDC until 2027-01-27
+CAN TAKE IT ALL
+
+If you confirm
+  You lose 100 USDC
+  You gain 100.073706 USDT
+  You get at least 99 USDT, or it fails. That is 1.0% less than in this run
+```
+
+These outputs are shortened. The full output also says what stays, how to end it and which addresses to compare. The terminal command needs Zig 0.17.1. On Linux it also needs the libcurl development package, such as `libcurl4-openssl-dev`. It has no account, key or wallet to set up. The Mac app has the same rehearsal in a window.
 
 > [!WARNING]
 > **The wallet itself is new and unsafe to hold funds.** Use watch-only addresses. Do not deposit funds or use real keys. Rehearsals never use a key of yours.
@@ -41,11 +53,12 @@ Field is an experimental local-first macOS wallet for Ethereum. The application 
 ## Rehearse a request
 
 1. Start the action on the site. When your wallet opens, do not confirm.
-2. Copy the contract address and the hex data that your wallet shows. For a signature, copy the JSON message that your wallet shows, or the `eth_signTypedData_v4` request from the browser's developer console.
+2. Copy the contract address, the hex data and any ETH amount that your wallet shows. For a signature, copy the JSON message that your wallet shows, or the `eth_signTypedData_v4` request from the browser's developer console.
 3. Paste it into **Rehearse**, or pass it to the command.
 
 ```sh
 zig-out/bin/field-explain '0xCONTRACT 0xDATA'                       # the two values that a wallet shows
+zig-out/bin/field-explain '0xCONTRACT 0xDATA 0.5 ETH'               # with the amount, when it shows one
 zig-out/bin/field-explain '{"to":"0x…","data":"0x…"}'               # or the request JSON
 pbpaste | zig-out/bin/field-explain -                                # from the clipboard
 zig-out/bin/field-explain --limit 100 "$REQUEST"                     # rewrite the approval to 100 tokens, then rehearse it
@@ -65,14 +78,29 @@ In the Mac app, the same command is `Field.app/Contents/MacOS/field explain`.
 | ETH and token transfers, WETH deposits, revocations | Runs once and compares balances |
 | `wallet_sendCalls` | Runs all calls together, then rehearses up to four permissions |
 | EIP-7702 delegation, Permit2 batches and orders | Explains what can be read. Says that it was not tested |
-| Anything else, such as a swap | Runs it once, reports any approval it finds, and says that it could not read the request. A swap needs your tokens and approvals, so rehearse it with `--as` and your address |
+| Swap | Gives the practice wallet the tokens and approvals first, runs the swap, then tests the minimum and tries any permission that is left. See [Swaps](#swaps) |
+| Anything else | Runs it once, reports any approval it finds, and says that it could not read the request. If it needs your tokens or approvals, rehearse it with `--as` and your address |
 
 | Exit status | Meaning |
 | --- | --- |
 | 0 | Nothing stays, or the permission is limited |
 | 2 | The request was not read or not rehearsed. This does not mean that it is safe |
 | 3 | The spender can take everything |
-| 4 | Field could not fully read the request |
+| 4 | Field could not fully read the request, or the request failed |
+| 5 | The trade has almost no minimum, buys a token that borrows a known name, or pays an address that may not be yours |
+
+### Swaps
+
+Field reads swaps on Uniswap V2, V3 and Universal Router, 1inch, KyberSwap, MetaMask Swaps and 0x. It answers four questions.
+
+| Question | How Field answers |
+| --- | --- |
+| What do you get? | It runs the swap on current contracts and compares balances |
+| What is the least you can get? | It reads the minimum that the router enforces. If the request hides it, Field raises the likely numbers until the swap fails. If that finds nothing, Field does not promise a minimum |
+| Who else is paid? | It lists the other addresses that the request names and what they receive. Anything above 5% of the result is reported as somebody else's. A fee that a route hides inside its own contracts only shows as a lower result |
+| What stays afterwards? | It tries the approval again after the swap. An approval that the swap used up is refused. A signature inside the swap often lasts longer |
+
+A minimum more than 20% below the result counts as almost no minimum. Some tokens keep part of every transfer after the router checks the minimum, and Field says so. A bridge pays you on another chain, which Field cannot check. If the request does not name your address, Field takes the address that is paid to be yours and asks you to check it.
 
 **What a rehearsal cannot tell you.** It shows what a token allows the spender to do. It does not show what the app intends. A contract can detect a simulation and behave differently. Contracts and prices change. Field names every step that it did not test.
 
@@ -84,7 +112,7 @@ In the Mac app, the same command is `Field.app/Contents/MacOS/field explain`.
 
 The demo watches the public Ethereum WETH contract. Balances and read-only quotes are cached snapshots.
 
-Open Field.app. Choose **Rehearse → Try an example** for a first result with no account. Choose **Accounts → Watch address**, paste a public Ethereum address and click **Sync** once ZEVM reports it is synced. Switch accounts under Accounts. The cache remains readable offline.
+Open Field.app. Choose **Rehearse → Try an approval** or **Try a swap** for a first result with no account. Choose **Accounts → Watch address**, paste a public Ethereum address and click **Sync** once ZEVM reports it is synced. Switch accounts under Accounts. The cache remains readable offline.
 
 Send ETH and Wrap ETH keep separate drafts. Switching accounts clears the recipient and both amounts. Viewing the current account preserves them.
 
@@ -219,7 +247,7 @@ With the factory dependencies installed, run `bun run compile` and then
 `bun run bench` from the repository root. This plans the default wallet without
 running an agent or opening the wallet. It compares a separate record check
 followed by preview with the CLI's combined verification and preview. Both
-paths check every record and must produce the same 40 reused actions.
+paths check every record and must produce the same 43 reused actions.
 If a check fails, confirm that prompts, product, records and digest match.
 
 The JSON includes raw wall and process CPU milliseconds per plan, medians and
@@ -229,13 +257,13 @@ comparisons. Compare runs on the same machine and Node version.
 
 ## Tested behavior
 
-The [replay tests](checks/factory.test.mjs) compare generated Zig files with the committed modules. Changing only the title regenerates one module and reuses the other 39. The [seed tests](checks/cache-format.test.mjs) reject a mismatched format or factory version.
+The [replay tests](checks/factory.test.mjs) compare generated Zig files with the committed modules. Changing only the title regenerates one module and reuses the other 42. The [seed tests](checks/cache-format.test.mjs) reject a mismatched format or factory version. The [approval tests](checks/rehearse.test.mjs) and [swap tests](checks/trade.test.mjs) run `field explain` against a loopback chain whose tokens and routers misbehave. They need Zig 0.17.1 on your `PATH`.
 
 Run the linked tests from the repository root after installing dependencies.
 
 ```sh
 bun run compile
-node --test --test-concurrency=1 checks/cache-format.test.mjs checks/factory.test.mjs
+node --test --test-concurrency=1 checks/cache-format.test.mjs checks/factory.test.mjs checks/rehearse.test.mjs checks/trade.test.mjs
 ```
 
 If you change a linked test, update this page in the same change. [How Smithers checks the links](https://github.com/smithersai/action/blob/2c1ef951d3fdb397325333f7c3a26429e5a315af/docs/impact.md)

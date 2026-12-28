@@ -442,18 +442,19 @@ pub const State = struct {
             _ = ui.textField(c, &s.b.request, .{ .multiline = true, .mono = true, .max_lines = 5, .width = .fill, .size = 13, .label = "Wallet request", .placeholder = "Request JSON, or the contract address and hex data that your wallet shows" });
             const r = row(c);
             const go_ = button(c, if (s.rehearsing) "Rehearsing…" else "Rehearse", true);
-            const example = button(c, "Try an example", false);
+            const example = button(c, "Try an approval", false);
+            const swapped = button(c, "Try a swap", false);
             ui.spacer(c);
             if (ac.addr.len > 0) {
                 if (button(c, "Practice wallet", !s.own)) s.own = false;
                 if (button(c, c.print("Balances of {s}", .{ac.name}), s.own)) s.own = true;
             }
             r.end();
-            if (example and !s.rehearsing) {
-                s.b.request.set(explain.example);
+            if ((example or swapped) and !s.rehearsing) {
+                s.b.request.set(if (swapped) try explain.exampleSwap(c.alloc()) else explain.example);
                 s.own = false;
             }
-            if ((go_ or example) and !s.rehearsing) {
+            if ((go_ or example or swapped) and !s.rehearsing) {
                 s.b.cap.clear();
                 try s.practice(s.b.request.text(), ac, "");
             }
@@ -476,7 +477,7 @@ pub const State = struct {
             .clear => pine,
             .limited => pine,
             .open => brick,
-            .unclear => ochre,
+            .unclear, .bad_trade => ochre,
         };
         {
             const pane = ui.div(c).column().wFull().p(21).gap(14).rounded(17).bg(white).border(tone);
@@ -487,7 +488,8 @@ pub const State = struct {
                 .clear => "Nothing stays",
                 .limited => "Limited permission",
                 .open => "Can take it all",
-                .unclear => "Not fully read",
+                .unclear => "Not fully checked",
+                .bad_trade => "Check this trade",
             }, 12, white);
             tag.end();
             ui.spacer(c);

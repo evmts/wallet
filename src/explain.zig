@@ -2,6 +2,7 @@
 const std = @import("std");
 const rpc = @import("rpc.zig");
 const sign = @import("sign.zig");
+const trade = @import("trade.zig");
 const A = std.mem.Allocator;
 const Str = []const u8;
 const V = std.json.Value;
@@ -15,31 +16,53 @@ pub const max = std.math.maxInt(u256);
 pub const permit2 = "0x000000000022d473030f116ddee9f6b43ac78ba3";
 const usdc = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48";
 const router = "0x7a250d5630b4cf539739df2c5dacb4c659f2488d";
-/// The request behind "Try an example": an unlimited USDC approval, as many swap sites still ask for.
+/// The request behind "Try an approval": an unlimited USDC approval, as many swap sites still ask for.
 pub const example = "{\"method\":\"eth_sendTransaction\",\"params\":[{\"to\":\"" ++ usdc ++ "\",\"data\":\"0x095ea7b3000000000000000000000000" ++ router[2..] ++ repeat("f", 64) ++ "\"}]}";
+
+extern fn time(?*i64) i64;
+/// The request behind "Try a swap": 100 USDC for USDT, with the signature that Uniswap asks for. The swap ends in a
+/// minute. The signature lasts for 30 days and covers every USDC in the wallet.
+pub fn exampleSwap(a: A) !Str {
+    return swapAt(a, @intCast(@max(time(null), 0)));
+}
+fn swapAt(a: A, now: u64) !Str {
+    const universal = 0x66a9893cc07d91d95644aedd05d03f95e1dba8af;
+    const from = 0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48;
+    const to = 0xdac17f958d2ee523a2206206994597c13d831ec7;
+    var data: std.ArrayList(u8) = .empty;
+    try data.appendSlice(a, "0x" ++ selector("execute(bytes,bytes[],uint256)"));
+    for ([_]u256{
+        96,  160,  now + 1200,            2,                                 0x0a00 << 240,               2,         64,          448,
+        // Permit2 signature: token, amount, end date, number, app, deadline, then a blank signature.
+        352, from, std.math.maxInt(u160), now + 30 * 86400,                  0,                           universal, now + 1800,  224,
+        65,  0,    0,                     27 << 248,
+            // Swap: pay the sender, 100 USDC, at least 99 USDT, through the 0.01% pool.
+                                256,                         1,         100_000_000, 99_000_000,
+        160, 1,    43,                    from << 96 | 100 << 72 | to >> 88, (to & (1 << 88) - 1) << 168,
+    }) |x| try data.print(a, "{x:0>64}", .{x});
+    return rpc.json(a, .{ .to = fmt(a, "0x{x:0>40}", .{universal}) catch "", .data = data.items });
+}
 
 fn repeat(comptime s: Str, comptime n: usize) *const [n]u8 {
     return &@as([n]u8, @splat(s[0]));
 }
 
-pub const Name = struct { address: Str, name: Str, token: bool = false };
+pub const Name = struct { address: Str, name: Str, token: bool = false, decimals: u8 = 18 };
 /// Verified against Ethereum mainnet. An address outside this list is always shown as unknown.
 pub const names = [_]Name{
-    .{ .address = usdc, .name = "USDC", .token = true },
-    .{ .address = "0xdac17f958d2ee523a2206206994597c13d831ec7", .name = "USDT", .token = true },
+    .{ .address = usdc, .name = "USDC", .token = true, .decimals = 6 },
+    .{ .address = "0xdac17f958d2ee523a2206206994597c13d831ec7", .name = "USDT", .token = true, .decimals = 6 },
     .{ .address = "0x6b175474e89094c44da98b954eedeac495271d0f", .name = "DAI", .token = true },
     .{ .address = sign.weth, .name = "WETH", .token = true },
-    .{ .address = "0x2260fac5e5542a773aa44fbcfedf7c193bc2c599", .name = "WBTC", .token = true },
+    .{ .address = "0x2260fac5e5542a773aa44fbcfedf7c193bc2c599", .name = "WBTC", .token = true, .decimals = 8 },
     .{ .address = "0xae7ab96520de3a18e5e111b5eaab095312d7fe84", .name = "stETH", .token = true },
     .{ .address = permit2, .name = "Permit2" },
-    .{ .address = router, .name = "Uniswap V2 Router" },
-    .{ .address = "0xe592427a0aece92de3edee1f18e0157c05861564", .name = "Uniswap V3 Router" },
-    .{ .address = "0x68b3465833fb72a70ecdf485e0e4c7bd8665fc45", .name = "Uniswap Router 02" },
     .{ .address = "0x1e0049783f008a0085193e00003d00cd54003c71", .name = "OpenSea conduit" },
     .{ .address = "0x87870bca3f3fd6335c3f4ce8392d69350b4fa4e2", .name = "Aave V3 Pool" },
 };
 pub fn known(address: Str) ?Name {
     for (names) |n| if (eq(n.address, address)) return n;
+    for (trade.routers) |n| if (eq(n.address, address)) return .{ .address = n.address, .name = n.name };
     return null;
 }
 
@@ -57,6 +80,8 @@ pub const Grant = struct {
     signed: bool = false,
     /// increaseAllowance adds to whatever the spender already has.
     adds: bool = false,
+    /// The same request uses all of it.
+    spent: bool = false,
     /// Removing a permission is a grant of nothing.
     pub fn off(g: Grant) bool {
         return if (g.kind == .delegate) eq(g.spender, zero) else g.amount == 0 and !g.adds;
@@ -76,6 +101,7 @@ pub const Request = struct {
     nonce: u256 = 0,
     grants: []const Grant = &.{},
     moves: []const Move = &.{},
+    trades: []const trade.Terms = &.{},
     /// Calls or fields that Field could not read.
     unread: u32 = 0,
 };
@@ -170,11 +196,21 @@ fn who(a: A, data: Str, n: usize) !Str {
 pub fn addr(a: A, v: u256) !Str {
     return fmt(a, "0x{x:0>40}", .{@as(u160, @truncate(v))});
 }
-const Lists = struct { grants: std.ArrayList(Grant) = .empty, moves: std.ArrayList(Move) = .empty, unread: u32 = 0 };
+const Lists = struct { grants: std.ArrayList(Grant) = .empty, moves: std.ArrayList(Move) = .empty, trades: std.ArrayList(trade.Terms) = .empty, unread: u32 = 0 };
 
 fn read(a: A, out: *Lists, c: Call) !void {
-    if (c.value > 0) try out.moves.append(a, .{ .to = c.to, .amount = c.value });
     if (c.odd) out.unread += 1;
+    // A known router says what the ETH is for.
+    const terms = trade.read(a, c.to, c.value, c.data) catch |e| switch (e) {
+        error.BadCalldata => null,
+        else => return e,
+    };
+    if (terms) |t| {
+        out.unread += t.unread;
+        for (t.permits) |p| try out.grants.append(a, .{ .kind = .permit2, .token = p.token, .spender = p.spender, .amount = p.amount, .expires = p.expires });
+        return out.trades.append(a, t);
+    }
+    if (c.value > 0) try out.moves.append(a, .{ .to = c.to, .amount = c.value });
     if (c.data.len == 2) return;
     readData(a, out, c) catch |e| switch (e) {
         error.BadCalldata => out.unread += 1,
@@ -199,6 +235,10 @@ fn readData(a: A, out: *Lists, c: Call) !void {
         try out.moves.append(a, .{ .token = c.to, .to = try who(a, d, 0), .amount = try word(d, 1) });
     } else if (is(d, "deposit()") and eq(c.to, sign.weth)) {
         // The ETH movement is already listed. WETH comes back one for one.
+    } else if (is(d, "withdraw(uint256)") and eq(c.to, sign.weth)) {
+        // WETH burns the sender's own balance, so it needs no approval.
+        const amount = try word(d, 0);
+        try out.trades.append(a, .{ .router = c.to, .own = true, .pays = try a.dupe(trade.Pay, &.{.{ .token = sign.weth, .most = amount }}), .gains = try a.dupe(trade.Gain, &.{.{ .token = "", .least = amount }}) });
     } else out.unread += 1;
 }
 
@@ -208,18 +248,24 @@ pub fn parse(a: A, source: Str) !Request {
     if (s[0] != '{' and s[0] != '[') return pair(a, s);
     return request(a, rpc.parse(a, s) catch return error.NotARequest, 0);
 }
-/// Wallets show the contract and the hex data as two separate values. Accept them in either order.
+/// Wallets show the contract, the hex data and often an ETH amount as separate values. Accept them in any order.
 fn pair(a: A, s: Str) !Request {
     var to: Str = "";
     var data: Str = "";
+    var value: ?u128 = null;
     var parts = std.mem.tokenizeAny(u8, s, " \t\r\n,;");
     while (parts.next()) |x| {
+        if (std.ascii.eqlIgnoreCase(x, "ETH") and value != null) continue;
+        if (std.ascii.isDigit(x[0]) and !std.mem.startsWith(u8, x, "0x") and value == null) {
+            value = sign.amount(x) catch return error.NotARequest;
+            continue;
+        }
         if (!std.mem.startsWith(u8, x, "0x")) return error.NotARequest;
         if (x.len == 42 and to.len == 0) to = x else if (x.len != 42 and data.len == 0) data = x else return error.NotARequest;
     }
     if (to.len == 0) return error.OnlyData;
     if (data.len == 0) return error.OnlyAddress;
-    return request(a, try rpc.parse(a, try rpc.json(a, .{ .to = to, .data = data })), 0);
+    return request(a, try rpc.parse(a, try rpc.json(a, .{ .to = to, .data = data, .value = try fmt(a, "0x{x}", .{value orelse 0}) })), 0);
 }
 fn account(v: V) bool {
     return v == .string and v.string.len == 42 and std.mem.startsWith(u8, v.string, "0x");
@@ -276,7 +322,7 @@ fn request(a: A, v: V, depth: u8) !Request {
     }
     for (calls.items) |c| try read(a, &out, c);
     const from = get(v, "from");
-    return .{ .from = if (from == .null) "" else try sign.address(a, text(from)), .calls = calls.items, .grants = out.grants.items, .moves = out.moves.items, .unread = out.unread };
+    return .{ .from = if (from == .null) "" else try sign.address(a, text(from)), .calls = calls.items, .grants = out.grants.items, .moves = out.moves.items, .trades = out.trades.items, .unread = out.unread };
 }
 
 const Field = struct { Str, Str };
@@ -357,10 +403,13 @@ fn typed(a: A, v: V) !Request {
 
 /// Names come from strangers. Keep plain ASCII so they cannot rearrange or imitate the screen.
 pub fn clean(a: A, s: Str, most: usize) !Str {
+    return cleaner(a, s, most, "");
+}
+pub fn cleaner(a: A, s: Str, most: usize, also: Str) !Str {
     var out: std.ArrayList(u8) = .empty;
     for (s) |x| {
         if (out.items.len == most) break;
-        try out.append(a, if (std.ascii.isAlphanumeric(x) or std.mem.indexOfScalar(u8, " ._-+$", x) != null) x else '?');
+        try out.append(a, if (std.ascii.isAlphanumeric(x) or std.mem.indexOfScalar(u8, " ._-+$", x) != null or std.mem.indexOfScalar(u8, also, x) != null) x else '?');
     }
     const t = std.mem.trim(u8, out.items, " ");
     return if (t.len == 0) "unnamed" else t;
@@ -447,8 +496,21 @@ test "the contract and data that a wallet shows" {
     for ([_]Str{ usdc ++ " " ++ data, data ++ "\n" ++ usdc, usdc ++ ", " ++ data }) |source| try std.testing.expectEqual(max, (try parse(a, source)).grants[0].amount);
     try std.testing.expectError(error.OnlyData, parse(a, data));
     try std.testing.expectError(error.OnlyAddress, parse(a, usdc));
+    for ([_]Str{ usdc ++ " " ++ data ++ " 0.25 ETH", "0.25 " ++ usdc ++ " " ++ data }) |source| try std.testing.expectEqual(250_000_000_000_000_000, (try parse(a, source)).calls[0].value);
+    for ([_]Str{ " 1 2", " ETH", " 1,5", " 1e3", " -1" }) |tail| try std.testing.expectError(error.NotARequest, parse(a, try std.mem.concat(a, u8, &.{ usdc, " ", data, tail })));
     try std.testing.expectError(error.NotARequest, parse(a, usdc ++ " " ++ router ++ " " ++ data));
     try std.testing.expectError(error.NotARequest, parse(a, "approve everything"));
+}
+test "the swap example leaves a permission that outlasts the swap" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const r = try parse(arena.allocator(), try swapAt(arena.allocator(), 1_800_000_000));
+    try std.testing.expectEqual(0, r.unread);
+    try std.testing.expectEqual(1, r.trades.len);
+    try std.testing.expectEqual(100_000_000, r.trades[0].pays[0].most);
+    try std.testing.expectEqual(99_000_000, r.trades[0].gains[0].least.?);
+    try std.testing.expectEqual(Kind.permit2, r.grants[0].kind);
+    try std.testing.expectEqual(1_800_000_000 + 30 * 86400, r.grants[0].expires);
 }
 test "typed data: permit, DAI, Permit2 and changed fields" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);

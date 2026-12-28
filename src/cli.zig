@@ -14,9 +14,11 @@ pub const help =
     \\Explain a wallet request and the permission it leaves behind, before you confirm it.
     \\
     \\  field explain '<request JSON>'     Rehearse on current Ethereum contracts
-    \\  field explain '0xCONTRACT 0xDATA'  The two values that a wallet shows
+    \\  field explain '0xCONTRACT 0xDATA'  The two values that a wallet shows. Add 0.5 ETH if it
+    \\                                     also shows an amount
     \\  field explain -                    Read the request from standard input
     \\  field explain --example            Rehearse an unlimited USDC approval
+    \\  field explain --example-swap       Rehearse a swap whose signature outlasts it
     \\
     \\  --as 0x...     Use the balances of a public address instead of the practice wallet
     \\  --limit 100    Rewrite a token approval to this amount, print it, then rehearse it
@@ -29,12 +31,16 @@ pub const help =
     \\endpoint in FIELD_EXECUTION, which is https://eth.drpc.org by default.
     \\
     \\Exit status: 0 nothing stays behind or the permission is limited, 2 the request
-    \\was not read or not rehearsed, which does not mean that it is safe, 3 the spender can take everything, 4 Field could not fully read it.
+    \\was not read or not rehearsed, which does not mean that it is safe, 3 the spender
+    \\can take everything, 4 not fully read or it failed, 5 the trade has almost no
+    \\minimum, buys a token with a borrowed name, or pays an address that may not be yours.
     \\
 ;
 pub const Options = struct { source: Str = "", as: Str = "", limit: Str = "", offline: bool = false, json: bool = false };
 pub const Result = struct { out: Str, code: u8 };
 
+/// Stands for the swap example until its dates are filled in.
+const swap = "--example-swap";
 pub fn options(args: []const Str) !Options {
     var o = Options{};
     var i: usize = 0;
@@ -43,6 +49,9 @@ pub fn options(args: []const Str) !Options {
         if (eq(x, "--json")) o.json = true else if (eq(x, "--offline")) o.offline = true else if (eq(x, "--example")) {
             if (o.source.len > 0) return error.Usage;
             o.source = ex.example;
+        } else if (eq(x, "--example-swap")) {
+            if (o.source.len > 0) return error.Usage;
+            o.source = swap;
         } else if (eq(x, "--as") or eq(x, "--limit")) {
             i += 1;
             if (i == args.len or args[i].len == 0) return error.Usage;
@@ -67,6 +76,7 @@ fn work(a: A, c: anytype, o: Options) !Result {
         .clear, .limited => 0,
         .open => 3,
         .unclear => 4,
+        .bad_trade => 5,
     };
     return .{ .out = if (o.json) try std.fmt.allocPrint(a, "{s}\n", .{try rpc.json(a, r)}) else try words(a, r.report, r.limited), .code = code };
 }
@@ -98,7 +108,8 @@ pub fn level(r: rehearse.Risk) Str {
         .clear => "NOTHING STAYS",
         .limited => "LIMITED PERMISSION",
         .open => "CAN TAKE IT ALL",
-        .unclear => "NOT FULLY READ",
+        .unclear => "NOT FULLY CHECKED",
+        .bad_trade => "CHECK THIS TRADE",
     };
 }
 fn mark(o: rehearse.Outcome) Str {
@@ -123,6 +134,7 @@ pub fn command(init: std.process.Init, args: []const Str, url: Str) !u8 {
         return 2;
     };
     if (eq(o.source, "-")) o.source = try input(a);
+    if (eq(o.source, swap)) o.source = try ex.exampleSwap(a);
     const r = explain(a, rpc.Client{ .a = a, .url = url }, o);
     try out.writeStreamingAll(init.io, r.out);
     return r.code;

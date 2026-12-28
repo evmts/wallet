@@ -151,7 +151,7 @@ test("the README shows real output, real options and every exit status", async (
   }
   const help = (await field(t, ["--help"])).stdout
   for (const [flag] of readme.matchAll(/(?<=field-explain[^\n]*)--[a-z]+/g)) assert(help.includes(flag), flag)
-  for (const code of [0, 2, 3, 4]) assert(readme.includes(`| ${code} | `) && new RegExp(`\\b${code} \\w`).test(help), String(code))
+  for (const code of [0, 2, 3, 4, 5]) assert(readme.includes(`| ${code} | `) && new RegExp(`\\b${code} \\w`).test(help), String(code))
 })
 
 test("an exact approval stops at its limit", async (t) => {
