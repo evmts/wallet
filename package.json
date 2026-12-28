@@ -29,6 +29,7 @@
   "name": "field-wallet-factory",
   "scripts": {
     "compile": "node compile.mjs",
+    "bench": "node checks/bench-plan.mjs",
     "test": "node checks/run.mjs",
     "ci": "node factory.mjs ci",
     "plan": "node factory.mjs plan",

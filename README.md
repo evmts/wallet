@@ -139,6 +139,20 @@ The [Smithers Cloud workflow](.smithers/workflows/ci.ts) requests Linux checks o
 
 The Mac mini runs native checks on our own hardware. Its receipts record elapsed time and $0 billed. Only Linux runs receive a [cost estimate](checks/meter.mjs), prorated at $0.30/hour. Earlier receipts retain their historical estimates. This runner never submits a payment.
 
+## Benchmark offline planning
+
+With the factory dependencies installed, run `bun run compile` and then
+`bun run bench` from the repository root. This plans the default wallet without
+running an agent or opening the wallet. It compares a separate record check
+followed by preview with the CLI's combined verification and preview. Both
+paths check all 33 records and must produce the same 31 reused actions.
+If a check fails, confirm that prompts, product, records and digest match.
+
+The JSON includes raw wall and process CPU milliseconds per plan, medians and
+ranges. Two warmup pairs precede nine measured pairs with alternating order.
+The times include prompt and record reads and exclude process startup and output
+comparisons. Compare runs on the same machine and Node version.
+
 ## Tested behavior
 
 The [replay tests](checks/factory.test.mjs) compare generated Zig files with the committed modules. Changing only the title regenerates one module and reuses the other 30. The [seed tests](checks/cache-format.test.mjs) reject a mismatched format or factory version.
