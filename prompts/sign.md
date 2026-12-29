@@ -9,3 +9,4 @@ Check the smallest unit and reject exponent notation without accessing Keychain.
 ## Implementation
 
 Implement src/sign.zig in Zig 0.17.1 for Apple Silicon. Follow the interface and contract tests. Preserve the local trust boundaries.
+Expose a disposable practice account that signs a digest for one rehearsal. Keep its key in memory, clear it afterwards and never write it to the Keychain. Return KeychainNeedsMacOS on other systems.

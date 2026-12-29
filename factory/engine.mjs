@@ -78,14 +78,25 @@ async function resolveKey(product, step, author, upstreamFiles, request) {
 }
 
 // Render requests only once every input is available. A future step never gets a speculative hit.
-export async function previewSteps({ product, seedDir, expectedSeedDigest, author }) {
+export async function previewSteps({ product, seedDir, expectedSeedDigest, author, verifyAll = false }) {
   const { steps } = planFor(product)
   const loaded = readSeedManifest(seedDir)
-  assert.equal(loaded?.digest ?? null, expectedSeedDigest)
-  return previewWithInputs(product, author, steps, (key) => {
+  if (expectedSeedDigest !== null) assert.ok(loaded, "Missing seed manifest at " + join(seedDir, "manifest.json"))
+  assert.equal(loaded?.digest ?? null, expectedSeedDigest, "Seed manifest digest mismatch")
+  const rows = await previewWithInputs(product, author, steps, (key) => {
     const entry = loaded?.manifest.entries[key]
     if (entry) return { entry, blobs: verifySeedEntry(entry, seedDir).blobs }
   })
+  // Hits were verified as their inputs became available. Check every other
+  // record before returning a CLI plan, without retaining unused blob bytes.
+  if (verifyAll && loaded) {
+    const reused = new Set(rows.filter((row) => row.status === "reuse").map((row) => row.stepKey))
+    for (const [key, entry] of Object.entries(loaded.manifest.entries)) {
+      assert.equal(key, entry.stepKey, "Manifest key does not match entry.stepKey")
+      if (!reused.has(key)) verifySeedEntry(entry, seedDir)
+    }
+  }
+  return rows
 }
 
 async function previewWithInputs(product, author, steps, lookup) {

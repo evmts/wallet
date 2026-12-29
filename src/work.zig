@@ -3,10 +3,12 @@ const ethereum = @import("ethereum.zig");
 const sign = @import("sign.zig");
 const rpc = @import("rpc.zig");
 const node = @import("node.zig");
+const explain = @import("explain.zig");
+const rehearse = @import("rehearse.zig");
 const DB = @import("store.zig").DB;
 const A = std.mem.Allocator;
 const Str = []const u8;
-pub const Action = enum { status, sync, older, explore, quote, v2, compound, review, wrap, broadcast };
+pub const Action = enum { status, sync, older, explore, quote, v2, compound, review, wrap, broadcast, rehearse };
 pub const Input = struct { owner: Str = "", value: Str = "", dest: Str = "", mode: node.Mode = .light };
 pub const Job = struct {
     path: [:0]const u8,
@@ -17,6 +19,8 @@ pub const Job = struct {
     result: Str = "",
     tx: ?sign.Tx = null,
     signed: ?sign.Signed = null,
+    /// One rehearsal as JSON, so the window can keep it after this arena is reset.
+    outcome: Str = "",
     done: std.atomic.Value(bool) = .init(false),
     thread: ?std.Thread = null,
     pub fn join(j: *Job) void {
@@ -31,6 +35,7 @@ pub const Job = struct {
         j.action = action;
         j.tx = null;
         j.signed = null;
+        j.outcome = "";
         if (signed) |s| j.signed = .{ .raw = try a.dupe(u8, s.raw), .txid = try a.dupe(u8, s.txid), .digest = "", .signature = "", .pubkey = "" };
         j.done.store(false, .release);
         j.thread = try std.Thread.spawn(.{}, run, .{j});
@@ -43,13 +48,19 @@ pub const Job = struct {
         const a = j.arena.allocator();
         const in = j.input;
         if (j.action == .status) return node.status(a, in.mode);
+        if (j.action == .rehearse) {
+            // ZEVM light mode has no eth_simulateV1. The window names this endpoint before anything is sent.
+            const r = rehearse.answer(a, rpc.Client{ .a = a, .url = j.url }, in.value, in.owner, in.dest) catch |e| return explain.problem(e);
+            j.outcome = try rpc.json(a, r);
+            return if (r.rehearsed) "Rehearsed. Nothing was signed or sent" else "Not rehearsed";
+        }
         const db = try DB.open(j.path);
         defer db.close();
         const c = client(a, in.mode, j.url);
         try c.chain(1);
         if (c.light and !try node.ready(c)) return error.LightSyncing;
         switch (j.action) {
-            .status => unreachable,
+            .status, .rehearse => unreachable,
             .older => return ethereum.index(c, db, in.owner, true),
             .sync => return ethereum.index(c, db, in.owner, false),
             .explore => {

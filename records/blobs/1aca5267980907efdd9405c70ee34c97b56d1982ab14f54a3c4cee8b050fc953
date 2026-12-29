@@ -1,0 +1,53 @@
+const std = @import("std");
+const api = @import("view.zig");
+test "view contract" {
+    const db = try @import("store.zig").DB.open(":memory:");
+    defer db.close();
+    var state = api.State{ .db = db, .job = .{ .path = ":memory:", .url = "" }, .alloc = std.testing.allocator };
+    defer state.deinit();
+    try std.testing.expect(state.page == .portfolio and !state.agents and state.external == null and state.review == null);
+}
+
+test "transfer and deposit drafts belong to the active account" {
+    const db = try @import("store.zig").DB.open(":memory:");
+    defer db.close();
+    const first = "0x1111111111111111111111111111111111111111";
+    const second = "0x2222222222222222222222222222222222222222";
+    try db.exec("INSERT INTO wallets(address,label,kind) VALUES(?,'One','Keychain'),(?,'Two','Keychain')", &.{ first, second });
+    try db.put("selected", first);
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var state = api.State{ .db = db, .job = .{ .path = ":memory:", .url = "" }, .alloc = arena.allocator() };
+    defer state.deinit();
+    var t: @import("nanoui").ui.Tester = undefined;
+    try t.init(std.testing.allocator, .init(&state, api.State.view), .{ .width = 1110, .height = 1100, .scale = 1, .theme = api.theme });
+    defer t.deinit();
+    t.settle(0.2);
+    try t.clickText("Recipient address");
+    t.typeText(second);
+    try t.clickText("ETH amount");
+    t.typeText("0.125");
+    try t.clickText("Apps");
+    t.settle(0.15);
+    try std.testing.expect(t.hasText("Review deposit"));
+    try std.testing.expectEqualStrings("", state.b.wrap_amount.text());
+    try t.clickText("Amount in ETH");
+    t.typeText("0.75");
+    try t.clickText("Accounts");
+    t.settle(0.15);
+    try t.clickText("View");
+    t.settle(0.15);
+    try std.testing.expect(t.hasText("Review transfer"));
+    try std.testing.expectEqualStrings(second, state.b.to.text());
+    try std.testing.expectEqualStrings("0.125", state.b.amount.text());
+    try std.testing.expectEqualStrings("0.75", state.b.wrap_amount.text());
+    try t.clickText("Accounts");
+    t.settle(0.15);
+    try t.clickText("Select");
+    t.settle(0.15);
+    try std.testing.expectEqualStrings(second, try db.get(arena.allocator(), "selected", ""));
+    try std.testing.expectEqualStrings("", state.b.to.text());
+    try std.testing.expectEqualStrings("", state.b.amount.text());
+    try std.testing.expectEqualStrings("", state.b.wrap_amount.text());
+    try std.testing.expect(state.review == null and state.job.thread == null);
+}

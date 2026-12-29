@@ -1,0 +1,9 @@
+{
+  "README.md": [
+    "checks/cache-format.test.mjs",
+    "checks/factory.test.mjs",
+    "checks/rehearse.test.mjs",
+    "checks/trade.test.mjs",
+    "checks/order.test.mjs"
+  ]
+}

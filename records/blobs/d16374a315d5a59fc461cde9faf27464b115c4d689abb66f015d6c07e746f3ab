@@ -1,0 +1,62 @@
+const std = @import("std");
+const explain = @import("explain.zig");
+const max = std.math.maxInt(u256);
+
+fn parse(a: std.mem.Allocator, comptime f: []const u8, args: anytype) !explain.Request {
+    return explain.parse(a, try std.fmt.allocPrint(a, f, args));
+}
+const nft = "0xbc4ca0eda7647a8ab7c2061c2e118a18a936f13d";
+const who = "2b5ad5c4795c026514f8317c7a215e218dccd6cf";
+const word = "000000000000000000000000" ++ who;
+const one = "0000000000000000000000000000000000000000000000000000000000000001";
+const none = "0000000000000000000000000000000000000000000000000000000000000000";
+
+test "permissions from published calldata" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const all = try parse(a, "{{\"to\":\"{s}\",\"data\":\"0xa22cb465{s}{s}\"}}", .{ nft, word, one });
+    try std.testing.expectEqual(explain.Kind.collection, all.grants[0].kind);
+    try std.testing.expectEqualStrings("0x" ++ who, all.grants[0].spender);
+    try std.testing.expect(!all.grants[0].off());
+    const off = try parse(a, "{{\"to\":\"{s}\",\"data\":\"0xa22cb465{s}{s}\"}}", .{ nft, word, none });
+    try std.testing.expect(off.grants[0].off());
+    const raise = try parse(a, "{{\"to\":\"{s}\",\"input\":\"0x39509351{s}{s}\"}}", .{ nft, word, one });
+    try std.testing.expectEqual(1, raise.grants[0].amount);
+    const p2 = try parse(a, "{{\"to\":\"{s}\",\"data\":\"0x87517c45{s}{s}{s}{s}\"}}", .{ explain.permit2, word, word, one, one });
+    try std.testing.expectEqual(explain.Kind.permit2, p2.grants[0].kind);
+    try std.testing.expectEqual(1, p2.grants[0].expires);
+    // The same selector on another contract is not Permit2.
+    const fake = try parse(a, "{{\"to\":\"{s}\",\"data\":\"0x87517c45{s}{s}{s}{s}\"}}", .{ nft, word, word, one, one });
+    try std.testing.expectEqual(0, fake.grants.len);
+    try std.testing.expectEqual(1, fake.unread);
+}
+test "a batch keeps every permission and a delegation covers every chain" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const batch = try parse(a, "{{\"calls\":[{{\"to\":\"{s}\",\"data\":\"0x095ea7b3{s}{s}\"}},{{\"to\":\"{s}\",\"data\":\"0xdeadbeef\"}}]}}", .{ nft, word, one, nft });
+    try std.testing.expectEqual(1, batch.grants.len);
+    try std.testing.expectEqual(1, batch.unread);
+    for ([_][]const u8{ "0x0", "0x1" }) |id| {
+        const r = try parse(a, "{{\"to\":\"{s}\",\"authorizationList\":[{{\"chainId\":\"{s}\",\"address\":\"0x{s}\"}}]}}", .{ nft, id, who });
+        try std.testing.expectEqual(explain.Kind.delegate, r.grants[0].kind);
+    }
+}
+test "a message or unknown method is never clear" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    for ([_][]const u8{ "personal_sign", "wallet_grantPermissions" }) |method| {
+        try std.testing.expectEqual(1, (try parse(a, "{{\"method\":\"{s}\",\"params\":[]}}", .{method})).unread);
+    }
+    const order = try parse(a, "{{\"primaryType\":\"OrderComponents\",\"domain\":{{\"chainId\":1,\"verifyingContract\":\"{s}\"}},\"types\":{{}},\"message\":{{}}}}", .{nft});
+    try std.testing.expectEqual(explain.Typed.unread, order.typed.?);
+    try std.testing.expectEqual(1, order.unread);
+}
+test "every failure has a sentence for people" {
+    for ([_]anyerror{ error.NotARequest, error.OtherChain, error.ConflictingData, error.BlindSignature, error.RpcRejected, error.RpcUnavailable, error.InvalidAmount }) |e| {
+        const s = explain.problem(e);
+        try std.testing.expect(s.len > 20 and s[s.len - 1] == '.');
+    }
+}

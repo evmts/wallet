@@ -5,6 +5,8 @@ const Curve = Ecdsa.Curve;
 const PQ = std.crypto.sign.mldsa.MLDSA65;
 const A = std.mem.Allocator;
 const Str = []const u8;
+/// Keys exist only in the macOS Keychain. Other systems get the read-only parts of Field.
+const native = @import("builtin").os.tag == .macos;
 const service = "app.tevm.field.ethereum.v1";
 extern fn SecKeychainAddGenericPassword(?*anyopaque, u32, [*]const u8, u32, [*]const u8, u32, *const anyopaque, ?*anyopaque) i32;
 extern fn SecKeychainFindGenericPassword(?*anyopaque, u32, [*]const u8, u32, [*]const u8, *u32, *?[*]u8, ?*anyopaque) i32;
@@ -67,6 +69,7 @@ fn publicAddress(a: A, key: Ecdsa.PublicKey) !Str {
     return hex(a, hash(b[1..])[12..]);
 }
 pub fn create(a: A) !Str {
+    if (!native) return error.KeychainNeedsMacOS;
     var seeds: [64]u8 = undefined;
     defer std.crypto.secureZero(u8, &seeds);
     arc4random_buf(&seeds, seeds.len);
@@ -110,6 +113,7 @@ pub const Tx = struct {
         return hash(try t.encode(a, null));
     }
     pub fn authorize(t: Tx, a: A) !Signed {
+        if (!native) return error.KeychainNeedsMacOS;
         if (!validHex(t.from, 20)) return error.InvalidAddress;
         var len: u32 = 0;
         var ptr: ?[*]u8 = null;
@@ -132,18 +136,8 @@ fn number(a: A, b: *std.ArrayList(u8), n: u256) !void {
     try b.appendSlice(a, bytes[32 - size ..]);
 }
 const Parts = struct { r: u256, s: u256, y: u1 };
-pub const Signed = struct { raw: Str, txid: Str, digest: Str, pubkey: Str, signature: Str };
-fn sign(t: Tx, a: A, seeds: *const [64]u8) !Signed {
-    var pair = try Ecdsa.KeyPair.fromSecretKey(try .fromBytes(seeds[0..32].*));
-    defer std.crypto.secureZero(u8, std.mem.asBytes(&pair));
-    if (!std.mem.eql(u8, t.from, try publicAddress(a, pair.public_key))) return error.WrongKey;
-    const msg = try t.digest(a);
-    var pq = try PQ.KeyPair.generateDeterministic(seeds[32..64].*);
-    defer std.crypto.secureZero(u8, std.mem.asBytes(&pq));
-    var noise: [32]u8 = undefined;
-    arc4random_buf(&noise, 32);
-    const approval = try pq.signWithContext(&msg, noise, service);
-    try approval.verifyWithContext(&msg, pq.public_key, service);
+/// Sign a digest with a low s value and work out the recovery bit.
+fn recoverable(pair: Ecdsa.KeyPair, msg: [32]u8) !Parts {
     var sig = try pair.signPrehashed(msg, null);
     const order = Curve.scalar.field_order;
     const s = std.mem.readInt(u256, &sig.s, .big);
@@ -158,7 +152,45 @@ fn sign(t: Tx, a: A, seeds: *const [64]u8) !Signed {
     const point = try Curve.mulDoubleBasePublic(Curve.basePoint, z.mul(inv).toBytes(.big), pair.public_key.p, r.mul(inv).toBytes(.big), .big);
     const compressed = point.toCompressedSec1();
     if (!std.mem.eql(u8, compressed[1..], &sig.r)) return error.UnsupportedRecoveryId;
-    const raw = try t.encode(a, .{ .r = std.mem.readInt(u256, &sig.r, .big), .s = low, .y = @truncate(compressed[0]) });
+    return .{ .r = std.mem.readInt(u256, &sig.r, .big), .s = low, .y = @truncate(compressed[0]) };
+}
+/// A disposable account for one rehearsal. Its key stays in memory and is never shown, stored or funded.
+pub const Practice = struct {
+    pair: Ecdsa.KeyPair,
+    address: Str,
+    pub fn init(a: A) !Practice {
+        var seed: [32]u8 = undefined;
+        defer std.crypto.secureZero(u8, &seed);
+        arc4random_buf(&seed, seed.len);
+        const pair = try Ecdsa.KeyPair.fromSecretKey(try .fromBytes(seed));
+        return .{ .pair = pair, .address = try publicAddress(a, pair.public_key) };
+    }
+    pub fn deinit(p: *Practice) void {
+        std.crypto.secureZero(u8, std.mem.asBytes(&p.pair));
+    }
+    pub fn sign65(p: Practice, digest: [32]u8) ![65]u8 {
+        const sig = try recoverable(p.pair, digest);
+        var out: [65]u8 = undefined;
+        std.mem.writeInt(u256, out[0..32], sig.r, .big);
+        std.mem.writeInt(u256, out[32..64], sig.s, .big);
+        out[64] = 27 + @as(u8, sig.y);
+        return out;
+    }
+};
+pub const Signed = struct { raw: Str, txid: Str, digest: Str, pubkey: Str, signature: Str };
+fn sign(t: Tx, a: A, seeds: *const [64]u8) !Signed {
+    var pair = try Ecdsa.KeyPair.fromSecretKey(try .fromBytes(seeds[0..32].*));
+    defer std.crypto.secureZero(u8, std.mem.asBytes(&pair));
+    if (!std.mem.eql(u8, t.from, try publicAddress(a, pair.public_key))) return error.WrongKey;
+    const msg = try t.digest(a);
+    var pq = try PQ.KeyPair.generateDeterministic(seeds[32..64].*);
+    defer std.crypto.secureZero(u8, std.mem.asBytes(&pq));
+    var noise: [32]u8 = undefined;
+    arc4random_buf(&noise, 32);
+    const approval = try pq.signWithContext(&msg, noise, service);
+    try approval.verifyWithContext(&msg, pq.public_key, service);
+    const sig = try recoverable(pair, msg);
+    const raw = try t.encode(a, sig);
     return .{ .raw = try hex(a, raw), .txid = try hex(a, &hash(raw)), .digest = try hex(a, &msg), .pubkey = try hex(a, &pq.public_key.toBytes()), .signature = try hex(a, &approval.toBytes()) };
 }
 pub fn verifyApproval(pubkey: Str, signature: Str, digest: Str) !void {
@@ -171,6 +203,17 @@ pub fn verifyApproval(pubkey: Str, signature: Str, digest: Str) !void {
     _ = try std.fmt.hexToBytes(&msg, digest[2..]);
     const decoded = try PQ.Signature.fromBytes(sig);
     try decoded.verifyWithContext(&msg, try PQ.PublicKey.fromBytes(pk), service);
+}
+test "a practice signature recovers through the same path as a transaction" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var one = try Practice.init(arena.allocator());
+    defer one.deinit();
+    const two = try Practice.init(arena.allocator());
+    try std.testing.expect(!std.mem.eql(u8, one.address, two.address));
+    const sig = try one.sign65(hash("practice"));
+    try std.testing.expect(sig[64] == 27 or sig[64] == 28);
+    try Ecdsa.Signature.fromBytes(sig[0..64].*).verifyPrehashed(hash("practice"), one.pair.public_key);
 }
 test "amount, EIP55 and transfer guardrails" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
