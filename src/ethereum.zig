@@ -118,15 +118,27 @@ fn saveSnapshot(db: DB, owner: Str, number: Str, eth: Str, usd: Str) !void {
     try db.exec("UPDATE wallets SET balance=?,usdc=?,block=? WHERE address=?", &.{ eth, usd, number, owner });
     try db.exec("COMMIT", &.{});
 }
-// After a snap sync ZEVM has no receipts up to its first synced block, and eth_getLogs returns
-// an empty list there instead of an error. Receipts are continuous from then on, so the oldest
-// block of a window decides. A block's receipts can be megabytes, so check one transaction.
-fn hasReceipts(c: Client, block: Str) !bool {
+// A local snap sync can leave a prefix without receipts. A genuinely empty block
+// needs no receipt, but cannot tell us whether the next block has one.
+// After the pivot receipts are continuous, so probe the first transaction.
+fn hasReceipts(c: Client, range: Range) !bool {
     if (!std.mem.startsWith(u8, c.url, "http://127.0.0.1:")) return true;
-    const v = try c.call("eth_getBlockByNumber", .{ block, false });
-    const txs = rpc.list(get(v, "transactions"));
-    if (txs.len == 0) return v != .null;
-    return try c.call("eth_getTransactionReceipt", .{text(txs[0])}) != .null;
+    var number = range.from;
+    while (true) {
+        const block = try hexNum(c.a, number);
+        const v = try c.call("eth_getBlockByNumber", .{ block, false });
+        const transactions = get(v, "transactions");
+        if (transactions != .array) return false;
+        const txs = rpc.list(transactions);
+        if (txs.len > 0) {
+            const tx = text(txs[0]);
+            if (!sign.validHex(tx, 32)) return false;
+            const receipt = try c.call("eth_getTransactionReceipt", .{tx});
+            return receipt == .object and std.ascii.eqlIgnoreCase(field(receipt, "transactionHash"), tx);
+        }
+        if (number == range.end) return true;
+        number += 1;
+    }
 }
 pub fn index(c: Client, db: DB, owner: Str, older: bool) !Str {
     const a = c.a;
@@ -164,7 +176,7 @@ pub fn index(c: Client, db: DB, owner: Str, older: bool) !Str {
     const end = range.end;
     const tag = try hexNum(a, end);
     const start = try hexNum(a, from);
-    if (!try hasReceipts(c, start)) return error.HistoryNeedsTrustedMode;
+    if (!try hasReceipts(c, range)) return error.HistoryNeedsTrustedMode;
     const who = try fmt(a, "0x{s}", .{try word(a, owner)});
     const tr = try topic(a, transfer);
     const groups = [_][]const Val{
@@ -350,7 +362,7 @@ const TestNode = struct {
             return rpc.parse(a, try fmt(a, "{{\"transactions\":[\"0x{x:0>64}\"]}}", .{block}));
         }
         if (eq(method, "eth_getTransactionReceipt"))
-            return if (try qty(u64, text(params[0])) <= n.pivot) .null else rpc.parse(a, "{\"status\":\"0x1\"}");
+            return if (try qty(u64, text(params[0])) <= n.pivot) .null else rpc.parse(a, try rpc.json(a, .{ .status = "0x1", .transactionHash = text(params[0]) }));
         if (!eq(method, "eth_getLogs")) return error.UnknownMethod;
         const topics = rpc.list(get(params[0], "topics"));
         const incoming = topics.len == 3 and eq(text(topics[0]), try topic(a, transfer));

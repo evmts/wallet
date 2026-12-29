@@ -120,6 +120,11 @@ test "native Metal navigation, local watch list, Studio and agent toggle" {
     try t.clickText("Watch address");
     t.settle(0.15);
     try std.testing.expect(t.hasText("Assets"));
+    try db.exec("UPDATE wallets SET balance='3',usdc='5',block=1200", &.{});
+    try db.put("last:0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2", "1084");
+    t.settle(0.15);
+    try std.testing.expect(t.hasText("Balances at block 1200"));
+    try std.testing.expect(t.hasText("Activity indexed through block 1084"));
     try std.testing.expect(!t.hasText("Review transfer"));
     try t.clickText("Apps");
     t.settle(0.15);
