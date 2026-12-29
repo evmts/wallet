@@ -52,6 +52,8 @@ async function wallet(t, name) {
   const answer = {
     eth_chainId: () => quantity(chain.id),
     eth_blockNumber: () => quantity(chain.head),
+    eth_getBlockByNumber: ([tag]) => ({ transactions: [hash(BigInt(tag))] }),
+    eth_getTransactionReceipt: ([transactionHash]) => ({ transactionHash, status: "0x1" }),
     eth_getBalance: ([who, tag]) => {
       assert.equal(who, owner)
       return quantity(BigInt(tag) * 10n ** 18n)
@@ -156,18 +158,42 @@ test("catch-up and history pages leave no gap and keep the newest balance", asyn
   w.chain.head = 1200
   w.chain.logs = [800, 801, 900, 901, 1001, 1084, 1085, 1168, 1169, 1200].map((n) => transfer(n, n, other, owner, 1))
   assert.match((await w.run("sync")).result, /985–1084 .* 116 left/)
-  // An unfinished catch-up shows the balance of the block it reached, not of the tip.
-  assert.deepEqual(w.account(), { balance: "1084", usdc: "1084.5", block: 1084 })
+  const indexed = () => w.sql("SELECT v FROM settings WHERE k=?", "last:" + owner)[0].v
+  assert.deepEqual(w.account(), { balance: "1200", usdc: "1200.5", block: 1200 })
+  assert.equal(indexed(), "1084")
   assert.match((await w.run("sync")).result, /1069–1168 .* 32 left/)
   assert.match((await w.run("older")).result, /801–900/)
-  assert.deepEqual(w.account(), { balance: "1168", usdc: "1168.5", block: 1168 })
+  assert.deepEqual(w.account(), { balance: "1200", usdc: "1200.5", block: 1200 })
+  assert.equal(indexed(), "1168")
   assert.match((await w.run("sync")).result, /1153–1200 .* 0 left/)
   assert.match((await w.run("older")).result, /701–800/)
+  assert.equal(indexed(), "1200")
   // 901 arrived after its window was indexed and is outside every replay.
   assert.deepEqual(w.hashes().map(([block]) => block), [800, 801, 900, 1001, 1084, 1085, 1168, 1169, 1200])
 })
 
-test("a sync that fails part way changes nothing and can be retried", async (t) => {
+test("a missing receipt after an empty block holds activity back while balances advance", async (t) => {
+  const w = await wallet(t, "receipts")
+  await w.run("sync")
+  const saved = w.state()
+  w.chain.head = 1200
+  w.chain.override = {
+    eth_getBlockByNumber: ([block]) => ({ transactions: Number(block) === 985 ? [] : [hash(Number(block))] }),
+    eth_getTransactionReceipt: () => null,
+  }
+  assert.equal((await w.run("sync")).result, "HistoryNeedsTrustedMode")
+  assert.deepEqual(w.account(), { balance: "1200", usdc: "1200.5", block: 1200 })
+  assert.deepEqual(w.state().settings, saved.settings)
+  assert.deepEqual(w.state().activity, saved.activity)
+  assert.ok(!w.chain.calls.some(({ method }) => method === "eth_getLogs"))
+  w.chain.override = { eth_getBlockByNumber: () => ({}) }
+  assert.equal((await w.run("sync")).result, "HistoryNeedsTrustedMode")
+  assert.deepEqual(w.state().settings, saved.settings)
+  w.chain.override = {}
+  assert.match((await w.run("sync")).result, /985–1084/)
+})
+
+test("a failed log sync rolls back activity and preserves a successful balance read", async (t) => {
   const w = await wallet(t, "rollback")
   w.chain.logs = [transfer(990, 1, other, owner, 1)]
   await w.run("sync")
@@ -187,12 +213,18 @@ test("a sync that fails part way changes nothing and can be retried", async (t) 
     WrongNetwork: { eth_chainId: () => "0x2105" },
   }
   for (const [name, override] of Object.entries(failures)) {
+    w.chain.head = ["TokenResponse", "StaleNode", "WrongNetwork"].includes(name) ? 1020 : 1010
     w.chain.override = override
     assert.equal((await w.run("sync")).result, name)
-    assert.deepEqual(w.state(), saved, name)
+    const { wallets, ...history } = w.state()
+    assert.deepEqual(history, { settings: saved.settings, activity: saved.activity }, name)
+    const expected = saved.wallets.map((row) => row.address === owner
+      ? { ...row, balance: "1010", usdc: "1010.5", block: 1010 } : row)
+    assert.deepEqual(wallets, expected, name)
   }
   assert.deepEqual(w.chain.calls.map((c) => c.method), ["eth_chainId"], "wrong chain must stop every later request")
   w.chain.override = {}
+  w.chain.head = 1010
   assert.match((await w.run("sync")).result, /985–1010/)
   assert.deepEqual(w.hashes(), [[1005, 2]])
 })

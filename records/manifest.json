@@ -2142,6 +2142,107 @@
       },
       "entryDigest": "bfc49d3182adb1a68e382dc12beeded0e991c4b17f925625a690c940ee0bc8f4"
     },
+    "key1_34cd333cb678ddeb4fe141c35315db34c284aa002ed87b8dfaf6364847214c19": {
+      "stepKey": "key1_34cd333cb678ddeb4fe141c35315db34c284aa002ed87b8dfaf6364847214c19",
+      "stepId": "ethereum",
+      "action": "field/ethereum",
+      "language": "zig",
+      "provider": "interactive",
+      "model": "codex-session",
+      "tools": [],
+      "recordedRunId": "flows.companion/generation/c8dd0fb9eaa8af9eedd36ebe4e08c7fdd047683da76f16dfc109348da6226de4",
+      "recordedEventSeq": 44,
+      "createdAtMs": 1798571328011,
+      "outputs": [
+        {
+          "path": "src/ethereum.zig",
+          "sha256": "96207ccf86f55d26dd36cc3746c05395fbcfc2a2b53ba7e1665b3f7f9361c102"
+        }
+      ],
+      "meta": {
+        "stepKey": "key1_34cd333cb678ddeb4fe141c35315db34c284aa002ed87b8dfaf6364847214c19",
+        "stepId": "ethereum",
+        "action": "field/ethereum",
+        "language": "zig",
+        "provider": "interactive",
+        "model": "codex-session",
+        "tools": [],
+        "promptSha256": "6883b8af1e27e1e9a2a90ac49a029819a33f2c042af0db9f748be9cc04e6a7a1",
+        "systemSha256": "6f20ae7bda4c4237b01dbc71a4707e14bfbf781b3325b6b8c2f674a324238d60",
+        "taskSha256": "f88d15a335573e4b370faea47ace9c9a4ca97b4a1f8b151aa0c67482db5efd1c",
+        "inputs": [
+          {
+            "path": "docs/ethereum.md",
+            "sha256": "1b5cfbd711adc4781a7065c85a94fe37535f749f5550537ce47e55d8b9ee4a3d"
+          },
+          {
+            "path": "src/ethereum_test.zig",
+            "sha256": "bc79668dc04b954123ee7af270c1705cc60d574e718e32b43fc7b61106b3097f"
+          },
+          {
+            "path": "src/rpc.zig",
+            "sha256": "8cdb54ff0f800f8e51dfe2a22a5a8327d838087dcbcdaa55bd4a5bad7b999fed"
+          }
+        ],
+        "evidenceDigest": "0428e457470a86682e1b160a12591f13ee974ac389bc192efdd484a5942a5c56",
+        "receiptDigest": "88cd73c008ed66c479d2f4c1e24411bf721e3811c1ce5ab4f5671293ee569482",
+        "recipeDigest": "2f7355ff2dd21e76c53f1fce3432622793743e7f369d03ce6265ce328d41ce1e",
+        "outputsDigest": "d57e6c2739b58ab6cecbdb6695c7631576bee52379b2d0ce641eae3589d81fe6"
+      },
+      "evidence": {
+        "version": 1,
+        "executionId": "product-zig-0f9832d4-a928-400c-9e56-6cdb54b9a363",
+        "generation": {
+          "version": 1,
+          "executionId": "product-zig-0f9832d4-a928-400c-9e56-6cdb54b9a363",
+          "action": "field/ethereum",
+          "model": "codex-session",
+          "promptSha256": "6883b8af1e27e1e9a2a90ac49a029819a33f2c042af0db9f748be9cc04e6a7a1",
+          "taskSha256": "f88d15a335573e4b370faea47ace9c9a4ca97b4a1f8b151aa0c67482db5efd1c",
+          "systemSha256": "6f20ae7bda4c4237b01dbc71a4707e14bfbf781b3325b6b8c2f674a324238d60",
+          "inputs": [
+            {
+              "path": "docs/ethereum.md",
+              "sha256": "1b5cfbd711adc4781a7065c85a94fe37535f749f5550537ce47e55d8b9ee4a3d"
+            },
+            {
+              "path": "src/ethereum_test.zig",
+              "sha256": "bc79668dc04b954123ee7af270c1705cc60d574e718e32b43fc7b61106b3097f"
+            },
+            {
+              "path": "src/rpc.zig",
+              "sha256": "8cdb54ff0f800f8e51dfe2a22a5a8327d838087dcbcdaa55bd4a5bad7b999fed"
+            }
+          ],
+          "outputs": [
+            {
+              "path": "src/ethereum.zig",
+              "sha256": "96207ccf86f55d26dd36cc3746c05395fbcfc2a2b53ba7e1665b3f7f9361c102"
+            }
+          ],
+          "origin": {
+            "executionId": "product-zig-0f9832d4-a928-400c-9e56-6cdb54b9a363",
+            "reused": false,
+            "priorReceiptDigest": null
+          },
+          "recipeDigest": "2f7355ff2dd21e76c53f1fce3432622793743e7f369d03ce6265ce328d41ce1e",
+          "outputsDigest": "d57e6c2739b58ab6cecbdb6695c7631576bee52379b2d0ce641eae3589d81fe6",
+          "receiptDigest": "88cd73c008ed66c479d2f4c1e24411bf721e3811c1ce5ab4f5671293ee569482"
+        },
+        "repairs": [],
+        "checks": [],
+        "effectiveOutputs": [
+          {
+            "path": "src/ethereum.zig",
+            "sha256": "96207ccf86f55d26dd36cc3746c05395fbcfc2a2b53ba7e1665b3f7f9361c102"
+          }
+        ],
+        "effectiveOutputsDigest": "d57e6c2739b58ab6cecbdb6695c7631576bee52379b2d0ce641eae3589d81fe6",
+        "status": "unverified",
+        "evidenceDigest": "0428e457470a86682e1b160a12591f13ee974ac389bc192efdd484a5942a5c56"
+      },
+      "entryDigest": "08dca0f797607bc9ee0b321c6858f775dc7eef50d0f22e901ba4aabd4496d9eb"
+    },
     "key1_35f0e8df9c00f19f63ad82d2dae8f84f30da3f130f198f1af14f6088dc20952f": {
       "stepKey": "key1_35f0e8df9c00f19f63ad82d2dae8f84f30da3f130f198f1af14f6088dc20952f",
       "stepId": "work",
@@ -7813,6 +7914,107 @@
       },
       "entryDigest": "4a2bbba42d910fa5a462e93610124285eb53e313b8fae5d6629472d3b1997f90"
     },
+    "key1_a573dc83ebc8f2c27e20d106a4b1ca39989c924215fb45dcc56c2904dc6d1bd9": {
+      "stepKey": "key1_a573dc83ebc8f2c27e20d106a4b1ca39989c924215fb45dcc56c2904dc6d1bd9",
+      "stepId": "view",
+      "action": "field/view",
+      "language": "zig",
+      "provider": "interactive",
+      "model": "codex-session",
+      "tools": [],
+      "recordedRunId": "flows.companion/generation/c8dd0fb9eaa8af9eedd36ebe4e08c7fdd047683da76f16dfc109348da6226de4",
+      "recordedEventSeq": 43,
+      "createdAtMs": 1798571328042,
+      "outputs": [
+        {
+          "path": "src/view.zig",
+          "sha256": "531adf52a02b3ff3dbd59d2f06c80cc8a8566960d079f4010dc9b24f62094260"
+        }
+      ],
+      "meta": {
+        "stepKey": "key1_a573dc83ebc8f2c27e20d106a4b1ca39989c924215fb45dcc56c2904dc6d1bd9",
+        "stepId": "view",
+        "action": "field/view",
+        "language": "zig",
+        "provider": "interactive",
+        "model": "codex-session",
+        "tools": [],
+        "promptSha256": "2fb3fa1274d1f311ce212f4d4569cbbd52effc9a2c9e3ab0457027a72db81a3a",
+        "systemSha256": "6f20ae7bda4c4237b01dbc71a4707e14bfbf781b3325b6b8c2f674a324238d60",
+        "taskSha256": "f57f2bd481987b9a7e965ceddcbeca36ed2b478a1e82041df5b86c6ba662a0ad",
+        "inputs": [
+          {
+            "path": "docs/view.md",
+            "sha256": "e0ef22e18da09a4d115dbb32ef2c41d985ba888b83a8199d04ed9db0a804bf26"
+          },
+          {
+            "path": "src/rpc.zig",
+            "sha256": "8cdb54ff0f800f8e51dfe2a22a5a8327d838087dcbcdaa55bd4a5bad7b999fed"
+          },
+          {
+            "path": "src/view_test.zig",
+            "sha256": "1aca5267980907efdd9405c70ee34c97b56d1982ab14f54a3c4cee8b050fc953"
+          }
+        ],
+        "evidenceDigest": "612a828dca86edc23bb4cfb0ac5c6f80bc658997041b932dcaea9a952edb54d1",
+        "receiptDigest": "a1ee1177ada5f829bb45a0f5b0f0ba5708462c1bcf6e31f4dd8ea3135bdbf1dd",
+        "recipeDigest": "e3bd4051c33e16a6a63c048ba86f11712f851f0be1bdbe429c4a74b0b70c2af4",
+        "outputsDigest": "5fbac5a5db2ea200335b9c86b57714c175fd9954105ce7f7655ed85877272c94"
+      },
+      "evidence": {
+        "version": 1,
+        "executionId": "product-zig-0f9832d4-a928-400c-9e56-6cdb54b9a363",
+        "generation": {
+          "version": 1,
+          "executionId": "product-zig-0f9832d4-a928-400c-9e56-6cdb54b9a363",
+          "action": "field/view",
+          "model": "codex-session",
+          "promptSha256": "2fb3fa1274d1f311ce212f4d4569cbbd52effc9a2c9e3ab0457027a72db81a3a",
+          "taskSha256": "f57f2bd481987b9a7e965ceddcbeca36ed2b478a1e82041df5b86c6ba662a0ad",
+          "systemSha256": "6f20ae7bda4c4237b01dbc71a4707e14bfbf781b3325b6b8c2f674a324238d60",
+          "inputs": [
+            {
+              "path": "docs/view.md",
+              "sha256": "e0ef22e18da09a4d115dbb32ef2c41d985ba888b83a8199d04ed9db0a804bf26"
+            },
+            {
+              "path": "src/rpc.zig",
+              "sha256": "8cdb54ff0f800f8e51dfe2a22a5a8327d838087dcbcdaa55bd4a5bad7b999fed"
+            },
+            {
+              "path": "src/view_test.zig",
+              "sha256": "1aca5267980907efdd9405c70ee34c97b56d1982ab14f54a3c4cee8b050fc953"
+            }
+          ],
+          "outputs": [
+            {
+              "path": "src/view.zig",
+              "sha256": "531adf52a02b3ff3dbd59d2f06c80cc8a8566960d079f4010dc9b24f62094260"
+            }
+          ],
+          "origin": {
+            "executionId": "product-zig-0f9832d4-a928-400c-9e56-6cdb54b9a363",
+            "reused": false,
+            "priorReceiptDigest": null
+          },
+          "recipeDigest": "e3bd4051c33e16a6a63c048ba86f11712f851f0be1bdbe429c4a74b0b70c2af4",
+          "outputsDigest": "5fbac5a5db2ea200335b9c86b57714c175fd9954105ce7f7655ed85877272c94",
+          "receiptDigest": "a1ee1177ada5f829bb45a0f5b0f0ba5708462c1bcf6e31f4dd8ea3135bdbf1dd"
+        },
+        "repairs": [],
+        "checks": [],
+        "effectiveOutputs": [
+          {
+            "path": "src/view.zig",
+            "sha256": "531adf52a02b3ff3dbd59d2f06c80cc8a8566960d079f4010dc9b24f62094260"
+          }
+        ],
+        "effectiveOutputsDigest": "5fbac5a5db2ea200335b9c86b57714c175fd9954105ce7f7655ed85877272c94",
+        "status": "unverified",
+        "evidenceDigest": "612a828dca86edc23bb4cfb0ac5c6f80bc658997041b932dcaea9a952edb54d1"
+      },
+      "entryDigest": "fa94f09c1b9214419a32738989e766aee4fa50ff08b6eb1965cedb500b8e417c"
+    },
     "key1_aa54aa72b84761edd8c2d3d82ceb8fe0323d6381516525b2cdbb2be2adec5a19": {
       "stepKey": "key1_aa54aa72b84761edd8c2d3d82ceb8fe0323d6381516525b2cdbb2be2adec5a19",
       "stepId": "order-test",
@@ -7905,6 +8107,211 @@
         "evidenceDigest": "ebedb9dd62f31bb1eee75b6b86514c019cb1274b1dbeb77cd2e9326182b24d33"
       },
       "entryDigest": "8d585cd17acfb481ea8cf284e98e674039019958e909f24f8ce5cee3ef3c6ace"
+    },
+    "key1_abcfe8f9361c2d5cd801558ee44c27b8b150d70b07b08971dda491e5ca144500": {
+      "stepKey": "key1_abcfe8f9361c2d5cd801558ee44c27b8b150d70b07b08971dda491e5ca144500",
+      "stepId": "integration",
+      "action": "field/integration",
+      "language": "zig",
+      "provider": "interactive",
+      "model": "codex-session",
+      "tools": [],
+      "recordedRunId": "flows.companion/generation/c8dd0fb9eaa8af9eedd36ebe4e08c7fdd047683da76f16dfc109348da6226de4",
+      "recordedEventSeq": 45,
+      "createdAtMs": 1798571328093,
+      "outputs": [
+        {
+          "path": "src/main.zig",
+          "sha256": "10407315595a7950a20a499f5b67c94490549f5f81ba275a5bdbe3b6275657d5"
+        }
+      ],
+      "meta": {
+        "stepKey": "key1_abcfe8f9361c2d5cd801558ee44c27b8b150d70b07b08971dda491e5ca144500",
+        "stepId": "integration",
+        "action": "field/integration",
+        "language": "zig",
+        "provider": "interactive",
+        "model": "codex-session",
+        "tools": [],
+        "promptSha256": "6394af4d2ef2efe6ae8d95be2c0841c7dff60a541fc8d1c5d55bd4d68c0d885d",
+        "systemSha256": "6f20ae7bda4c4237b01dbc71a4707e14bfbf781b3325b6b8c2f674a324238d60",
+        "taskSha256": "0b1ebaf5223cddc7bd41f42aaa5e401119435cb91c18d4adbbdc3081f50e34d1",
+        "inputs": [
+          {
+            "path": "docs/integration.md",
+            "sha256": "d07a7f4e65face9f98ef257e2943e43630c8c7e861bcd3a8b2a1c14ebafa2de5"
+          },
+          {
+            "path": "src/cli.zig",
+            "sha256": "0492811f9cf69496bcd10ea0cb090eb4494fd7b6ddf6dd094aa4c3f9e6e6db4d"
+          },
+          {
+            "path": "src/ethereum.zig",
+            "sha256": "96207ccf86f55d26dd36cc3746c05395fbcfc2a2b53ba7e1665b3f7f9361c102"
+          },
+          {
+            "path": "src/explain.zig",
+            "sha256": "f9e019060174a40e555a6a79768de46f6aa5294b6ae30fa91840a54ee2963cb8"
+          },
+          {
+            "path": "src/integration_test.zig",
+            "sha256": "e6b85662408416c58f3deb743a4c588bd2750fdf14dfceaa50904d94b4d6a3d5"
+          },
+          {
+            "path": "src/mcp.zig",
+            "sha256": "cf060b6f97bd3633827e9f37e81adc3dc0d83fa4c3bd4cf8f3bd6816188e5417"
+          },
+          {
+            "path": "src/node.zig",
+            "sha256": "6168e5839a97ffa45f1f82fe65c7756b566ac95ed7fdc96b3f8dc0ec8667fbb8"
+          },
+          {
+            "path": "src/order.zig",
+            "sha256": "b3ea9cff59639b694056d8e7c5f8b0f48a84dc840584ae9ef2199ee6810b601f"
+          },
+          {
+            "path": "src/probe.zig",
+            "sha256": "d93b79bd4d5d23208a496174b0bb4285b31d19517fc41d7a7bcb6ca7025f6cd0"
+          },
+          {
+            "path": "src/rehearse.zig",
+            "sha256": "b0c67f7b8d8ae1f4918ad9325b4a2817c6c82c2675681d8e561d831e42a3d503"
+          },
+          {
+            "path": "src/rpc.zig",
+            "sha256": "8cdb54ff0f800f8e51dfe2a22a5a8327d838087dcbcdaa55bd4a5bad7b999fed"
+          },
+          {
+            "path": "src/sign.zig",
+            "sha256": "e6d422684e39c8729566304a1b01f0797dd62f931d19158110730ebd0ff3d766"
+          },
+          {
+            "path": "src/store.zig",
+            "sha256": "03db7121d820053d433b81b3394a88e05362e876d119ed3c84cd31b093c6f6cc"
+          },
+          {
+            "path": "src/trade.zig",
+            "sha256": "88c5b2a666c5dcdef75ef0fc9ebc1e49dd9aecd6bee51ecaf2eb729d55b4c5f3"
+          },
+          {
+            "path": "src/view.zig",
+            "sha256": "531adf52a02b3ff3dbd59d2f06c80cc8a8566960d079f4010dc9b24f62094260"
+          },
+          {
+            "path": "src/work.zig",
+            "sha256": "464b8f15923bbaa7f5445b278a8bfb2d7ba3d7528895ea1d507f92dc52665e45"
+          }
+        ],
+        "evidenceDigest": "37ecd4221b9230d2d36077b0a7bb59da5fe3f811bceb0d489428e33f6dec150a",
+        "receiptDigest": "84fba56636e92836b862cd0c37d053e164018e661dee9352359e90d4df9b52ed",
+        "recipeDigest": "d741be875e8577226ae48b762c32c1c3f6ae886920486380748d916e7ede6758",
+        "outputsDigest": "7ce987dbeb141d583e65a41a856dcb2a16b432e912c5259dd293650574d54412"
+      },
+      "evidence": {
+        "version": 1,
+        "executionId": "product-zig-0f9832d4-a928-400c-9e56-6cdb54b9a363",
+        "generation": {
+          "version": 1,
+          "executionId": "product-zig-0f9832d4-a928-400c-9e56-6cdb54b9a363",
+          "action": "field/integration",
+          "model": "codex-session",
+          "promptSha256": "6394af4d2ef2efe6ae8d95be2c0841c7dff60a541fc8d1c5d55bd4d68c0d885d",
+          "taskSha256": "0b1ebaf5223cddc7bd41f42aaa5e401119435cb91c18d4adbbdc3081f50e34d1",
+          "systemSha256": "6f20ae7bda4c4237b01dbc71a4707e14bfbf781b3325b6b8c2f674a324238d60",
+          "inputs": [
+            {
+              "path": "docs/integration.md",
+              "sha256": "d07a7f4e65face9f98ef257e2943e43630c8c7e861bcd3a8b2a1c14ebafa2de5"
+            },
+            {
+              "path": "src/cli.zig",
+              "sha256": "0492811f9cf69496bcd10ea0cb090eb4494fd7b6ddf6dd094aa4c3f9e6e6db4d"
+            },
+            {
+              "path": "src/ethereum.zig",
+              "sha256": "96207ccf86f55d26dd36cc3746c05395fbcfc2a2b53ba7e1665b3f7f9361c102"
+            },
+            {
+              "path": "src/explain.zig",
+              "sha256": "f9e019060174a40e555a6a79768de46f6aa5294b6ae30fa91840a54ee2963cb8"
+            },
+            {
+              "path": "src/integration_test.zig",
+              "sha256": "e6b85662408416c58f3deb743a4c588bd2750fdf14dfceaa50904d94b4d6a3d5"
+            },
+            {
+              "path": "src/mcp.zig",
+              "sha256": "cf060b6f97bd3633827e9f37e81adc3dc0d83fa4c3bd4cf8f3bd6816188e5417"
+            },
+            {
+              "path": "src/node.zig",
+              "sha256": "6168e5839a97ffa45f1f82fe65c7756b566ac95ed7fdc96b3f8dc0ec8667fbb8"
+            },
+            {
+              "path": "src/order.zig",
+              "sha256": "b3ea9cff59639b694056d8e7c5f8b0f48a84dc840584ae9ef2199ee6810b601f"
+            },
+            {
+              "path": "src/probe.zig",
+              "sha256": "d93b79bd4d5d23208a496174b0bb4285b31d19517fc41d7a7bcb6ca7025f6cd0"
+            },
+            {
+              "path": "src/rehearse.zig",
+              "sha256": "b0c67f7b8d8ae1f4918ad9325b4a2817c6c82c2675681d8e561d831e42a3d503"
+            },
+            {
+              "path": "src/rpc.zig",
+              "sha256": "8cdb54ff0f800f8e51dfe2a22a5a8327d838087dcbcdaa55bd4a5bad7b999fed"
+            },
+            {
+              "path": "src/sign.zig",
+              "sha256": "e6d422684e39c8729566304a1b01f0797dd62f931d19158110730ebd0ff3d766"
+            },
+            {
+              "path": "src/store.zig",
+              "sha256": "03db7121d820053d433b81b3394a88e05362e876d119ed3c84cd31b093c6f6cc"
+            },
+            {
+              "path": "src/trade.zig",
+              "sha256": "88c5b2a666c5dcdef75ef0fc9ebc1e49dd9aecd6bee51ecaf2eb729d55b4c5f3"
+            },
+            {
+              "path": "src/view.zig",
+              "sha256": "531adf52a02b3ff3dbd59d2f06c80cc8a8566960d079f4010dc9b24f62094260"
+            },
+            {
+              "path": "src/work.zig",
+              "sha256": "464b8f15923bbaa7f5445b278a8bfb2d7ba3d7528895ea1d507f92dc52665e45"
+            }
+          ],
+          "outputs": [
+            {
+              "path": "src/main.zig",
+              "sha256": "10407315595a7950a20a499f5b67c94490549f5f81ba275a5bdbe3b6275657d5"
+            }
+          ],
+          "origin": {
+            "executionId": "product-zig-0f9832d4-a928-400c-9e56-6cdb54b9a363",
+            "reused": false,
+            "priorReceiptDigest": null
+          },
+          "recipeDigest": "d741be875e8577226ae48b762c32c1c3f6ae886920486380748d916e7ede6758",
+          "outputsDigest": "7ce987dbeb141d583e65a41a856dcb2a16b432e912c5259dd293650574d54412",
+          "receiptDigest": "84fba56636e92836b862cd0c37d053e164018e661dee9352359e90d4df9b52ed"
+        },
+        "repairs": [],
+        "checks": [],
+        "effectiveOutputs": [
+          {
+            "path": "src/main.zig",
+            "sha256": "10407315595a7950a20a499f5b67c94490549f5f81ba275a5bdbe3b6275657d5"
+          }
+        ],
+        "effectiveOutputsDigest": "7ce987dbeb141d583e65a41a856dcb2a16b432e912c5259dd293650574d54412",
+        "status": "unverified",
+        "evidenceDigest": "37ecd4221b9230d2d36077b0a7bb59da5fe3f811bceb0d489428e33f6dec150a"
+      },
+      "entryDigest": "8557baf344c00d45ee25345c5c0e20cd3cd09516426b3ae91de3c90247cde1f5"
     },
     "key1_adf52b03bb8b18b88f751107432d076a98e4414adcf4049a7c630487e5d77c08": {
       "stepKey": "key1_adf52b03bb8b18b88f751107432d076a98e4414adcf4049a7c630487e5d77c08",

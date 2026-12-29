@@ -372,7 +372,7 @@ pub const State = struct {
             const header = row(c);
             title(c, "Assets");
             ui.spacer(c);
-            note(c, if (ac.block.len == 0) "Use Sync to read balances" else c.print("Ethereum block {s}", .{ac.block}));
+            note(c, if (ac.block.len == 0) "Use Sync to read balances" else c.print("Balances at block {s}", .{ac.block}));
             header.end();
             for ([_]Str{ "ETH", "USDC" }, [_]Str{ ac.eth, ac.usdc }) |asset, balance| {
                 const r = row(c);
@@ -663,11 +663,17 @@ pub const State = struct {
             note(c, "Select an account to see local records.");
             return;
         }
+        const indexed = try s.db.get(c.alloc(), c.print("last:{s}", .{ac.addr}), "");
+        if (indexed.len > 0) {
+            note(c, c.print("Activity indexed through block {s}", .{indexed}));
+        } else if (s.mode != .light) {
+            note(c, "Activity has not been indexed yet.");
+        }
         if (!small) {
             const controls = row(c);
             defer controls.end();
             input(c, &s.b.filter, "Search local history by hash, event or address");
-            if (s.mode != .light and ac.block.len > 0 and button(c, "Load 100 earlier blocks", false)) try s.run(.older, .{ .owner = ac.addr });
+            if (s.mode != .light and indexed.len > 0 and button(c, "Load 100 earlier blocks", false)) try s.run(.older, .{ .owner = ac.addr });
         }
         if (!small and s.mode == .light) {
             note(c, "Light snapshots   ·   Use full or trusted mode for transfer and UserOp logs.");
@@ -676,7 +682,7 @@ pub const State = struct {
         }
         const q = if (small) "" else s.b.filter.text();
         const rows = try s.db.rows(c.alloc(), "SELECT block,kind,detail,tx,op FROM activity WHERE owner=? AND instr(lower(kind||detail||tx||op),lower(?))>0 ORDER BY block DESC LIMIT 100", &.{ ac.addr, q });
-        if (rows.len == 0) note(c, "No matching events in the indexed blocks.");
+        if (rows.len == 0 and indexed.len > 0) note(c, "No matching events in the indexed blocks.");
         for (rows[0..@min(rows.len, if (small) @as(usize, 4) else 100)]) |r| {
             const line1 = row(c);
             label(c, r[1], 14, ink);
