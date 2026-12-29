@@ -156,9 +156,11 @@ pub const State = struct {
         if (s.job.thread != null) return error.Busy;
         const client = s.client orelse return;
         s.status = "Node offline";
-        try client.start(mode);
+        // Keep the choice even when no node starts. Trusted mode needs no node,
+        // and a local mode refuses work until its own node runs.
         s.mode = mode;
         try s.db.put("mode", @tagName(mode));
+        try client.start(mode);
         s.status = "Connecting…";
         s.ticks = 0;
     }
@@ -184,6 +186,10 @@ pub const State = struct {
             }
             s.window.?.redraw();
         }
+        if (s.client) |client| if (!client.alive() and !eq(s.status, "Node offline")) {
+            s.status = "Node offline";
+            s.window.?.redraw();
+        };
         if (s.review != null) return;
         if (s.agents) {
             var arena = std.heap.ArenaAllocator.init(std.heap.c_allocator);
@@ -229,7 +235,16 @@ pub const State = struct {
         s.full = false;
         s.external = null;
     }
+    /// Local modes must use our own node, never whatever answers on its port.
+    fn online(s: *State, local: bool) !void {
+        const client = s.client orelse return;
+        if (local and !client.alive()) {
+            s.status = "Node offline";
+            return error.NodeOffline;
+        }
+    }
     fn run(s: *State, action: work.Action, in: work.Input) !void {
+        try s.online(s.mode != .trusted);
         var request = in;
         request.mode = s.mode;
         try s.job.start(action, request, null);
@@ -874,7 +889,10 @@ pub const State = struct {
             }
         }
         note(c, s.status);
-        if (button(c, "Check node", false)) try s.job.start(.status, .{ .mode = s.mode }, null);
+        if (button(c, "Check node", false)) {
+            try s.online(true);
+            try s.job.start(.status, .{ .mode = s.mode }, null);
+        }
         ui.divider(c);
         title(c, "Ethereum mainnet   /   Chain ID 1");
         note(c, "Light and full use local ZEVM. There is no automatic switch to trusted RPC.");
@@ -911,6 +929,7 @@ pub const State = struct {
         ui.spacer(c);
         if (button(c, "Sign and broadcast", true)) {
             s.review = null;
+            try s.online(s.mode != .trusted);
             const signed = try t.authorize(a);
             try s.db.exec("INSERT OR REPLACE INTO approvals(hash,address,pubkey,signature,digest) VALUES(?,?,?,?,?)", &.{ signed.txid, t.from, signed.pubkey, signed.signature, signed.digest });
             try s.job.start(.broadcast, .{ .mode = s.mode }, signed);
