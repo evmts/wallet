@@ -1,0 +1,102 @@
+const std = @import("std");
+const order = @import("order.zig");
+
+/// Orders filled on Ethereum on 28 December 2026. `getOrderHash` of each message equals the hash in the receipt.
+// 0x874edf6f21b67194c20f3002297f7ad28c909d22cf21a61b48770a0d1cc6cd4c
+const sale = "{\"domain\":{\"name\":\"Seaport\",\"version\":\"1.6\",\"chainId\":1,\"verifyingContract\":\"0x0000000000000068f116a894984e2db1123eb395\"},\"types\":{\"EIP712Domain\":[{\"name\":\"name\",\"type\":\"string\"},{\"name\":\"version\",\"type\":\"string\"},{\"name\":\"chainId\",\"type\":\"uint256\"},{\"name\":\"verifyingContract\",\"type\":\"address\"}],\"OfferItem\":[{\"name\":\"itemType\",\"type\":\"uint8\"},{\"name\":\"token\",\"type\":\"address\"},{\"name\":\"identifierOrCriteria\",\"type\":\"uint256\"},{\"name\":\"startAmount\",\"type\":\"uint256\"},{\"name\":\"endAmount\",\"type\":\"uint256\"}],\"ConsiderationItem\":[{\"name\":\"itemType\",\"type\":\"uint8\"},{\"name\":\"token\",\"type\":\"address\"},{\"name\":\"identifierOrCriteria\",\"type\":\"uint256\"},{\"name\":\"startAmount\",\"type\":\"uint256\"},{\"name\":\"endAmount\",\"type\":\"uint256\"},{\"name\":\"recipient\",\"type\":\"address\"}],\"OrderComponents\":[{\"name\":\"offerer\",\"type\":\"address\"},{\"name\":\"zone\",\"type\":\"address\"},{\"name\":\"offer\",\"type\":\"OfferItem[]\"},{\"name\":\"consideration\",\"type\":\"ConsiderationItem[]\"},{\"name\":\"orderType\",\"type\":\"uint8\"},{\"name\":\"startTime\",\"type\":\"uint256\"},{\"name\":\"endTime\",\"type\":\"uint256\"},{\"name\":\"zoneHash\",\"type\":\"bytes32\"},{\"name\":\"salt\",\"type\":\"uint256\"},{\"name\":\"conduitKey\",\"type\":\"bytes32\"},{\"name\":\"counter\",\"type\":\"uint256\"}]},\"primaryType\":\"OrderComponents\",\"message\":{\"offerer\":\"0xf5df8723b240e792a370cfbc67d47c70f20945b2\",\"zone\":\"0x000056f7000000ece9003ca63978907a00ffd100\",\"offer\":[{\"itemType\":2,\"token\":\"0x44448504cfeaf9ee4c831d7588a1eb4e6c05f544\",\"identifierOrCriteria\":\"114\",\"startAmount\":\"1\",\"endAmount\":\"1\"}],\"consideration\":[{\"itemType\":0,\"token\":\"0x0000000000000000000000000000000000000000\",\"identifierOrCriteria\":\"0\",\"startAmount\":\"10819400000000000\",\"endAmount\":\"10819400000000000\",\"recipient\":\"0xf5df8723b240e792a370cfbc67d47c70f20945b2\"},{\"itemType\":0,\"token\":\"0x0000000000000000000000000000000000000000\",\"identifierOrCriteria\":\"0\",\"startAmount\":\"115100000000000\",\"endAmount\":\"115100000000000\",\"recipient\":\"0x0000a26b00c1f0df003000390027140000faa719\"},{\"itemType\":0,\"token\":\"0x0000000000000000000000000000000000000000\",\"identifierOrCriteria\":\"0\",\"startAmount\":\"575500000000000\",\"endAmount\":\"575500000000000\",\"recipient\":\"0x225d646ffd56858d0568312250ae6f4f96ca81b9\"}],\"orderType\":3,\"startTime\":\"1798495578\",\"endTime\":\"1798496538\",\"zoneHash\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"salt\":\"8051676534527629675\",\"conduitKey\":\"0x0000007b02230091a7ed01230072f7006a004d60a8d4e71d599b8104250f0000\",\"counter\":\"0\"}}";
+const sale_call = "0xe7acab24000000000000000000000000000000000000000000000000000000000000008000000000000000000000000000000000000000000000000000000000000006c00000007b02230091a7ed01230072f7006a004d60a8d4e71d599b8104250f000000000000000000000000000037b1721d64528aa0c538cec521760da6af9697ac00000000000000000000000000000000000000000000000000000000000000a00000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000005200000000000000000000000000000000000000000000000000000000000000580000000000000000000000000f5df8723b240e792a370cfbc67d47c70f20945b2000000000000000000000000000056f7000000ece9003ca63978907a00ffd100000000000000000000000000000000000000000000000000000000000000016000000000000000000000000000000000000000000000000000000000000002200000000000000000000000000000000000000000000000000000000000000003000000000000000000000000000000000000000000000000000000006b32dd5a000000000000000000000000000000000000000000000000000000006b32e11a00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000006fbd4d2606de196b0000007b02230091a7ed01230072f7006a004d60a8d4e71d599b8104250f000000000000000000000000000000000000000000000000000000000000000000030000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000000200000000000000000000000044448504cfeaf9ee4c831d7588a1eb4e6c05f54400000000000000000000000000000000000000000000000000000000000000720000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000030000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000026702fddaed0000000000000000000000000000000000000000000000000000026702fddaed000000000000000000000000000f5df8723b240e792a370cfbc67d47c70f20945b2000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000068aece9d1800000000000000000000000000000000000000000000000000000068aece9d18000000000000000000000000000000a26b00c1f0df003000390027140000faa71900000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000020b6a0911780000000000000000000000000000000000000000000000000000020b6a09117800000000000000000000000000225d646ffd56858d0568312250ae6f4f96ca81b90000000000000000000000000000000000000000000000000000000000000040e6ad8318d13b009491a56783e19269ea7f1926d9880a57cd5d4f9f7cb191d392130c3f23c7584264cbf7b9ef339eaf9637c4143e85a33049b9b03ce02a07383a00000000000000000000000000000000000000000000000000000000000000920037b1721d64528aa0c538cec521760da6af9697ac000000006b32e179b9af3e2f7a4ac58a503d204f0bc3d1dba6c79aa65ddfa2940c109d5f0d56e48f2ce1ffde6e88c1f13f4068c2077b846790525fb5aba5785a82b189121c1aec4e080000000000000000000000000000000000000000000000000000000000000000a000027a9b2802e1ddf7000061001e5c005a0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003d958fe2";
+// 0x3d53d879edba48de4addfa92042b9e60ccb1e7f4a0137551866f550fffb25705
+const bid_call = "0xe7acab24000000000000000000000000000000000000000000000000000000000000008000000000000000000000000000000000000000000000000000000000000006000000007b02230091a7ed01230072f7006a004d60a8d4e71d599b8104250f00000000000000000000000000005377f74a2229216b2cc5081908582d66b193d7be00000000000000000000000000000000000000000000000000000000000000a000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000007000000000000000000000000000000000000000000000000000000000000046000000000000000000000000000000000000000000000000000000000000004e0000000000000000000000000a7f50f6ab1abd7b3cbd7d380a9d28c9f3f39bbb6000000000000000000000000000056f7000000ece9003ca63978907a00ffd100000000000000000000000000000000000000000000000000000000000000016000000000000000000000000000000000000000000000000000000000000002200000000000000000000000000000000000000000000000000000000000000003000000000000000000000000000000000000000000000000000000006b2daa64000000000000000000000000000000000000000000000000000000006b36e4e400000000000000000000000000000000000000000000000000000000000000003d958fe20000000000000000000000000000000000000000d02aec37c6dbe61e0000007b02230091a7ed01230072f7006a004d60a8d4e71d599b8104250f0000000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000001000000000000000000000000c02aaa39b223fe8d0a0e5c4f27ead9083c756cc20000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001661d10e15c000000000000000000000000000000000000000000000000000001661d10e15c00000000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000004000000000000000000000000a3b7cee4e082183e69a03fc03476f28b12c545a7000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000070000000000000000000000000000000000000000000000000000000000000007000000000000000000000000a7f50f6ab1abd7b3cbd7d380a9d28c9f3f39bbb60000000000000000000000000000000000000000000000000000000000000001000000000000000000000000c02aaa39b223fe8d0a0e5c4f27ead9083c756cc200000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000394c549ef0000000000000000000000000000000000000000000000000000000394c549ef0000000000000000000000000000000a26b00c1f0df003000390027140000faa7190000000000000000000000000000000000000000000000000000000000000041bee235c8f143b693709b7f3fc3473dfdc8822c2d725ba3ddbaa3a4c6fad94bc81c64517562f1d01a023d675bb562e2199c776464f3ed8d2da47a2b833de8651a1c00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000007e005377f74a2229216b2cc5081908582d66b193d7be000000006b32e3146d9d232dbc4e7996762faf33ce9ea937bd739940ef2d5578ae63b0e075314c488f2c36f40708936cfe8d582c09c58933419e47b751b422de181e68177be2827800000000000000000000000000000000000000000000000000000000000000172e000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000172e00000000000000000000000000000000000000000000000000000000000000a000000000000000000000000000000000000000000000000000000000000000003d958fe2";
+const seaport = "0x0000000000000068f116a894984e2db1123eb395";
+
+test "a signed sale reads as the terms that its receipt shows" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const list = (try order.typed(a, try std.json.parseFromSliceLeaky(std.json.Value, a, sale, .{}))).?;
+    try std.testing.expectEqual(1, list.len);
+    const o = list[0];
+    try std.testing.expectEqualStrings("0xf5df8723b240e792a370cfbc67d47c70f20945b2", o.signer);
+    try std.testing.expectEqualStrings("0x44448504cfeaf9ee4c831d7588a1eb4e6c05f544", o.gives[0].token);
+    try std.testing.expectEqual(114, o.gives[0].id);
+    var mine: u256 = 0;
+    for (o.gets) |i| if (std.mem.eql(u8, i.to, o.signer)) {
+        mine += i.least;
+    };
+    try std.testing.expectEqual(10819400000000000, mine);
+    try std.testing.expectEqualStrings(order.conduit, o.mover);
+}
+test "taking an order costs all of its payments and names one item" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const buy = (try order.read(a, seaport, sale_call)).?.trades[0];
+    try std.testing.expectEqual(1, buy.pays.len);
+    try std.testing.expectEqual(11510000000000000, buy.pays[0].most);
+    try std.testing.expectEqual(114, buy.gains[0].id.?);
+    // The offer is for any item. The call says which one, and the fee comes out of the payment.
+    const sell = (try order.read(a, seaport, bid_call)).?.trades[0];
+    try std.testing.expectEqual(1, sell.pays.len);
+    try std.testing.expect(sell.pays[0].id.? != 0);
+    try std.testing.expect(sell.gains[0].least.? > 0);
+}
+/// A signed swap that CoW Protocol settled on 28 December 2026. The hash of this message starts the order ID in the
+/// settlement's log, and the addresses are written the way a site sends them.
+// 0x21b8c1f972ff35eb8b5ee46056c65363f5bd63dd69dd1e275d59f3078dcd38b8
+const signed_swap = "{\"domain\":{\"name\":\"Gnosis Protocol\",\"version\":\"v2\",\"chainId\":\"1\",\"verifyingContract\":\"0x9008D19f58AAbD9eD0D60971565AA8510560ab41\"},\"types\":{\"EIP712Domain\":[{\"name\":\"name\",\"type\":\"string\"},{\"name\":\"version\",\"type\":\"string\"},{\"name\":\"chainId\",\"type\":\"uint256\"},{\"name\":\"verifyingContract\",\"type\":\"address\"}],\"Order\":[{\"name\":\"sellToken\",\"type\":\"address\"},{\"name\":\"buyToken\",\"type\":\"address\"},{\"name\":\"receiver\",\"type\":\"address\"},{\"name\":\"sellAmount\",\"type\":\"uint256\"},{\"name\":\"buyAmount\",\"type\":\"uint256\"},{\"name\":\"validTo\",\"type\":\"uint32\"},{\"name\":\"appData\",\"type\":\"bytes32\"},{\"name\":\"feeAmount\",\"type\":\"uint256\"},{\"name\":\"kind\",\"type\":\"string\"},{\"name\":\"partiallyFillable\",\"type\":\"bool\"},{\"name\":\"sellTokenBalance\",\"type\":\"string\"},{\"name\":\"buyTokenBalance\",\"type\":\"string\"}]},\"primaryType\":\"Order\",\"message\":{\"sellToken\":\"0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2\",\"buyToken\":\"0xae78736Cd615f374D3085123A210448E74Fc6393\",\"receiver\":\"0x8466B91625BA63bFdEDB22320EE0AD5b00f378Ce\",\"sellAmount\":\"10629902174248708696\",\"buyAmount\":\"9147503811293381287\",\"validTo\":\"1798499869\",\"appData\":\"0xb86e06d96ac25e758aabeadfdc5452106b84fdc506dac91373a85fbd5c19e2a8\",\"feeAmount\":\"0\",\"kind\":\"sell\",\"partiallyFillable\":false,\"sellTokenBalance\":\"erc20\",\"buyTokenBalance\":\"erc20\"}}";
+test "a settled swap states what leaves, the least that arrives and who gets it" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const all = (try order.typed(a, try std.json.parseFromSliceLeaky(std.json.Value, a, signed_swap, .{}))).?;
+    try std.testing.expectEqual(1, all.len);
+    const o = all[0];
+    // The message names no signer.
+    try std.testing.expectEqualStrings("", o.signer);
+    try std.testing.expectEqualStrings("0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2", o.gives[0].token);
+    try std.testing.expectEqual(10629902174248708696, o.gives[0].most);
+    try std.testing.expectEqual(9147503811293381287, o.gets[0].least);
+    try std.testing.expectEqualStrings("0x8466b91625ba63bfdedb22320ee0ad5b00f378ce", o.gets[0].to);
+    try std.testing.expectEqual(1798499869, o.end);
+    try std.testing.expectEqual(false, o.exact);
+    try std.testing.expectEqualStrings(order.relayer, o.mover);
+}
+/// A UniswapX order filled on 28 December 2026. The hash of this order equals the one that the reactor logged.
+// 0x4961cb621cbab30e60db5f4ed448fcd08a35ec8d2ae2a430acebfeb90c5f6782
+const signed_auction = "{\"domain\":{\"name\":\"Permit2\",\"chainId\":\"1\",\"verifyingContract\":\"0x000000000022D473030F116dDEE9F6B43aC78BA3\"},\"types\":{\"EIP712Domain\":[{\"name\":\"name\",\"type\":\"string\"},{\"name\":\"chainId\",\"type\":\"uint256\"},{\"name\":\"verifyingContract\",\"type\":\"address\"}],\"PermitWitnessTransferFrom\":[{\"name\":\"permitted\",\"type\":\"TokenPermissions\"},{\"name\":\"spender\",\"type\":\"address\"},{\"name\":\"nonce\",\"type\":\"uint256\"},{\"name\":\"deadline\",\"type\":\"uint256\"},{\"name\":\"witness\",\"type\":\"V2DutchOrder\"}],\"TokenPermissions\":[{\"name\":\"token\",\"type\":\"address\"},{\"name\":\"amount\",\"type\":\"uint256\"}],\"DutchOutput\":[{\"name\":\"token\",\"type\":\"address\"},{\"name\":\"startAmount\",\"type\":\"uint256\"},{\"name\":\"endAmount\",\"type\":\"uint256\"},{\"name\":\"recipient\",\"type\":\"address\"}],\"OrderInfo\":[{\"name\":\"reactor\",\"type\":\"address\"},{\"name\":\"swapper\",\"type\":\"address\"},{\"name\":\"nonce\",\"type\":\"uint256\"},{\"name\":\"deadline\",\"type\":\"uint256\"},{\"name\":\"additionalValidationContract\",\"type\":\"address\"},{\"name\":\"additionalValidationData\",\"type\":\"bytes\"}],\"V2DutchOrder\":[{\"name\":\"info\",\"type\":\"OrderInfo\"},{\"name\":\"cosigner\",\"type\":\"address\"},{\"name\":\"baseInputToken\",\"type\":\"address\"},{\"name\":\"baseInputStartAmount\",\"type\":\"uint256\"},{\"name\":\"baseInputEndAmount\",\"type\":\"uint256\"},{\"name\":\"baseOutputs\",\"type\":\"DutchOutput[]\"}]},\"primaryType\":\"PermitWitnessTransferFrom\",\"message\":{\"permitted\":{\"token\":\"0xaea46A60368A7bD060eec7DF8CBa43b7EF41Ad85\",\"amount\":\"10158970703851546108677\"},\"spender\":\"0x00000011F84B9aa48e5f8aA8B9897600006289Be\",\"nonce\":\"1993348806769101386670124345111354864985984924558383566844919068110730339851\",\"deadline\":\"1798498422\",\"witness\":{\"info\":{\"reactor\":\"0x00000011F84B9aa48e5f8aA8B9897600006289Be\",\"swapper\":\"0xD4BcEB263C53f2C5c832434094673CDDc45376C8\",\"nonce\":\"1993348806769101386670124345111354864985984924558383566844919068110730339851\",\"deadline\":\"1798498422\",\"additionalValidationContract\":\"0x0000000000000000000000000000000000000000\",\"additionalValidationData\":\"0x\"},\"cosigner\":\"0x4449Cd34d1eb1FEDCF02A1Be3834FfDe8E6A6180\",\"baseInputToken\":\"0xaea46A60368A7bD060eec7DF8CBa43b7EF41Ad85\",\"baseInputStartAmount\":\"10158970703851546108677\",\"baseInputEndAmount\":\"10158970703851546108677\",\"baseOutputs\":[{\"token\":\"0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48\",\"startAmount\":\"750572222\",\"endAmount\":\"746819360\",\"recipient\":\"0xD4BcEB263C53f2C5c832434094673CDDc45376C8\"}]}}}";
+test "a filled auction states its lowest result and moves tokens through Permit2" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const o = (try order.typed(a, try std.json.parseFromSliceLeaky(std.json.Value, a, signed_auction, .{}))).?[0];
+    try std.testing.expectEqualStrings("0xd4bceb263c53f2c5c832434094673cddc45376c8", o.signer);
+    try std.testing.expectEqualStrings("0xaea46a60368a7bd060eec7df8cba43b7ef41ad85", o.gives[0].token);
+    try std.testing.expectEqual(10158970703851546108677, o.gives[0].most);
+    try std.testing.expectEqual(1, o.gets.len);
+    var least: u256 = 0;
+    for (o.gets) |i| if (std.mem.eql(u8, i.to, o.signer)) {
+        least += i.least;
+    };
+    try std.testing.expectEqual(746819360, least);
+    try std.testing.expectEqualStrings(order.reactor, o.filler);
+}
+test "other contracts and other calls are not orders" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    try std.testing.expectEqual(null, try order.read(a, "0x1111111111111111111111111111111111111111", sale_call));
+    try std.testing.expectEqual(null, try order.read(a, seaport, "0xa9059cbb"));
+    try std.testing.expect((try order.read(a, seaport, "0x5b34b966")).?.all);
+}
+test "damaged calls return an error or stay inside their bounds" {
+    var random = std.Random.DefaultPrng.init(7);
+    for (0..3000) |n| {
+        var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+        defer arena.deinit();
+        const a = arena.allocator();
+        const data = try a.dupe(u8, if (n % 2 == 0) sale_call else bid_call);
+        for (0..1 + n % 4) |_| data[10 + random.random().uintLessThan(usize, data.len - 10)] = "0123456789abcdef"[random.random().uintLessThan(usize, 16)];
+        const cut = if (n % 5 == 0) 10 + 2 * random.random().uintLessThan(usize, (data.len - 10) / 2) else data.len;
+        _ = order.read(a, seaport, data[0..cut]) catch |e| try std.testing.expectEqual(error.BadCalldata, e);
+    }
+}

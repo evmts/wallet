@@ -75,11 +75,13 @@ In the Mac app, the same command is `Field.app/Contents/MacOS/field explain`.
 | Permit2 allowance | Takes the tokens, then tries again after the end date if that is within 60 days, or after revoking |
 | Permit2 single transfer | Uses the signature once, then tries to use it again |
 | NFT collection approval | Borrows a token inside the simulation, moves it, returns it, revokes and tries once more |
-| ETH and token transfers, WETH deposits, revocations | Runs once and compares balances |
-| `wallet_sendCalls` | Runs all calls together, then rehearses up to four permissions |
+| ETH, token and NFT transfers, WETH deposits, revocations | Runs once and compares balances. Names each item and who receives it |
+| `wallet_sendCalls`, or a batch of up to 16 calls that a smart account sends to itself | Runs all calls together, reads each one, then rehearses up to four permissions |
+| Mint through OpenSea's SeaDrop | Runs once and names the items that arrive. Says that the mint contract does not check the delivery |
+| Deposit to the Relay bridge, or an ETH stake | Runs once. Says that the bridge order's result is not in the request, or who gets the stake's withdrawals. Never calls either one fine, because the rest happens outside this transaction |
 | EIP-7702 delegation, Permit2 batches and orders | Explains what can be read. Says that it was not tested |
 | Swap | Gives the practice wallet the tokens and approvals first, runs the swap, then tests the minimum and tries any permission that is left. See [Swaps](#swaps) |
-| Signed swap on CoW Swap, or its transaction that sells ETH | States what leaves, the least that arrives, who gets it and until when. Compares that with what Uniswap pays at this moment. A result that goes to somebody else, or a minimum far below the price, is called out |
+| Signed swap on CoW Swap or UniswapX, or a CoW Swap transaction that sells ETH | States what leaves, the least that arrives, who gets it and until when. Compares that with what Uniswap pays at this moment. A result that goes to somebody else, or a minimum far below the price, is called out |
 | Marketplace order on OpenSea and other Seaport sites | States what you give, the lowest amount that reaches you, who else is paid and until when anybody can accept it. An order that brings you nothing is called a gift. A restricted order names who must approve the buyer, and a bulk signature lists every order. A purchase or a cart is run, and a cancellation is counted |
 | Anything else | Runs it once, reports any approval it finds, and says that it could not read the request. If it needs your tokens or approvals, rehearse it with `--as` and your address |
 

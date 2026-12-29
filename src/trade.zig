@@ -33,6 +33,8 @@ pub const Terms = struct {
     goods: bool = false,
     /// The call skips this trade when it is no longer possible. Then it costs nothing.
     maybe: bool = false,
+    /// The contract asks for the gains and does not check that they arrive.
+    asks: bool = false,
     /// Parts of a known router's request that this module does not model.
     unread: u32 = 0,
 };
