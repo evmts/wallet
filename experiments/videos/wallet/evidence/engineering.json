@@ -1,0 +1,385 @@
+{
+ "owner": "0x1111111111111111111111111111111111111111",
+ "clicks": [
+  {
+   "head": 5000,
+   "message": "Indexed Ethereum blocks 4901\u20135000   \u00b7   0 left",
+   "from": 4901,
+   "to": 5000,
+   "calls": [
+    {
+     "method": "eth_chainId",
+     "params": []
+    },
+    {
+     "method": "eth_blockNumber",
+     "params": []
+    },
+    {
+     "method": "eth_getBalance",
+     "params": [
+      "0x1111111111111111111111111111111111111111",
+      "0x1388"
+     ]
+    },
+    {
+     "method": "eth_call",
+     "params": [
+      {
+       "to": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+       "data": "0x70a082310000000000000000000000001111111111111111111111111111111111111111"
+      },
+      "0x1388"
+     ]
+    },
+    {
+     "method": "eth_getLogs",
+     "params": [
+      {
+       "fromBlock": "0x1325",
+       "toBlock": "0x1388",
+       "topics": [
+        "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+        "0x0000000000000000000000001111111111111111111111111111111111111111"
+       ]
+      }
+     ]
+    },
+    {
+     "method": "eth_getLogs",
+     "params": [
+      {
+       "fromBlock": "0x1325",
+       "toBlock": "0x1388",
+       "topics": [
+        "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+        null,
+        "0x0000000000000000000000001111111111111111111111111111111111111111"
+       ]
+      }
+     ]
+    },
+    {
+     "method": "eth_getLogs",
+     "params": [
+      {
+       "fromBlock": "0x1325",
+       "toBlock": "0x1388",
+       "topics": [
+        "0x49628fd1471006c1482da88028e9ce4dbb080b815c9b0344d39e5a8e6ec1419f",
+        null,
+        "0x0000000000000000000000001111111111111111111111111111111111111111"
+       ]
+      }
+     ]
+    }
+   ],
+   "first": "4901",
+   "last": "5000",
+   "activity": [
+    [
+     "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     4950,
+     "USDC transfer",
+     "250\nFrom   0x2222222222222222222222222222222222222222\nTo        0x1111111111111111111111111111111111111111"
+    ],
+    [
+     "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     4995,
+     "USDC transfer",
+     "40\nFrom   0x1111111111111111111111111111111111111111\nTo        0x2222222222222222222222222222222222222222"
+    ]
+   ],
+   "wallet": [
+    "1.5",
+    "250",
+    5000
+   ]
+  },
+  {
+   "head": 5200,
+   "message": "Indexed Ethereum blocks 4985\u20135084   \u00b7   116 left",
+   "from": 4985,
+   "to": 5084,
+   "calls": [
+    {
+     "method": "eth_chainId",
+     "params": []
+    },
+    {
+     "method": "eth_blockNumber",
+     "params": []
+    },
+    {
+     "method": "eth_getBalance",
+     "params": [
+      "0x1111111111111111111111111111111111111111",
+      "0x13dc"
+     ]
+    },
+    {
+     "method": "eth_call",
+     "params": [
+      {
+       "to": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+       "data": "0x70a082310000000000000000000000001111111111111111111111111111111111111111"
+      },
+      "0x13dc"
+     ]
+    },
+    {
+     "method": "eth_getLogs",
+     "params": [
+      {
+       "fromBlock": "0x1379",
+       "toBlock": "0x13dc",
+       "topics": [
+        "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+        "0x0000000000000000000000001111111111111111111111111111111111111111"
+       ]
+      }
+     ]
+    },
+    {
+     "method": "eth_getLogs",
+     "params": [
+      {
+       "fromBlock": "0x1379",
+       "toBlock": "0x13dc",
+       "topics": [
+        "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+        null,
+        "0x0000000000000000000000001111111111111111111111111111111111111111"
+       ]
+      }
+     ]
+    },
+    {
+     "method": "eth_getLogs",
+     "params": [
+      {
+       "fromBlock": "0x1379",
+       "toBlock": "0x13dc",
+       "topics": [
+        "0x49628fd1471006c1482da88028e9ce4dbb080b815c9b0344d39e5a8e6ec1419f",
+        null,
+        "0x0000000000000000000000001111111111111111111111111111111111111111"
+       ]
+      }
+     ]
+    }
+   ],
+   "first": "4901",
+   "last": "5084",
+   "activity": [
+    [
+     "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     4950,
+     "USDC transfer",
+     "250\nFrom   0x2222222222222222222222222222222222222222\nTo        0x1111111111111111111111111111111111111111"
+    ],
+    [
+     "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     4998,
+     "USDC transfer",
+     "40\nFrom   0x1111111111111111111111111111111111111111\nTo        0x2222222222222222222222222222222222222222"
+    ]
+   ],
+   "wallet": [
+    "1.5",
+    "250",
+    5084
+   ]
+  },
+  {
+   "head": 5200,
+   "message": "Indexed Ethereum blocks 5069\u20135168   \u00b7   32 left",
+   "from": 5069,
+   "to": 5168,
+   "calls": [
+    {
+     "method": "eth_chainId",
+     "params": []
+    },
+    {
+     "method": "eth_blockNumber",
+     "params": []
+    },
+    {
+     "method": "eth_getBalance",
+     "params": [
+      "0x1111111111111111111111111111111111111111",
+      "0x1430"
+     ]
+    },
+    {
+     "method": "eth_call",
+     "params": [
+      {
+       "to": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+       "data": "0x70a082310000000000000000000000001111111111111111111111111111111111111111"
+      },
+      "0x1430"
+     ]
+    },
+    {
+     "method": "eth_getLogs",
+     "params": [
+      {
+       "fromBlock": "0x13cd",
+       "toBlock": "0x1430",
+       "topics": [
+        "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+        "0x0000000000000000000000001111111111111111111111111111111111111111"
+       ]
+      }
+     ]
+    },
+    {
+     "method": "eth_getLogs",
+     "params": [
+      {
+       "fromBlock": "0x13cd",
+       "toBlock": "0x1430",
+       "topics": [
+        "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+        null,
+        "0x0000000000000000000000001111111111111111111111111111111111111111"
+       ]
+      }
+     ]
+    },
+    {
+     "method": "eth_getLogs",
+     "params": [
+      {
+       "fromBlock": "0x13cd",
+       "toBlock": "0x1430",
+       "topics": [
+        "0x49628fd1471006c1482da88028e9ce4dbb080b815c9b0344d39e5a8e6ec1419f",
+        null,
+        "0x0000000000000000000000001111111111111111111111111111111111111111"
+       ]
+      }
+     ]
+    }
+   ],
+   "first": "4901",
+   "last": "5168",
+   "activity": [
+    [
+     "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     4950,
+     "USDC transfer",
+     "250\nFrom   0x2222222222222222222222222222222222222222\nTo        0x1111111111111111111111111111111111111111"
+    ],
+    [
+     "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     4998,
+     "USDC transfer",
+     "40\nFrom   0x1111111111111111111111111111111111111111\nTo        0x2222222222222222222222222222222222222222"
+    ]
+   ],
+   "wallet": [
+    "1.5",
+    "250",
+    5168
+   ]
+  },
+  {
+   "head": 5200,
+   "message": "Indexed Ethereum blocks 5153\u20135200   \u00b7   0 left",
+   "from": 5153,
+   "to": 5200,
+   "calls": [
+    {
+     "method": "eth_chainId",
+     "params": []
+    },
+    {
+     "method": "eth_blockNumber",
+     "params": []
+    },
+    {
+     "method": "eth_getBalance",
+     "params": [
+      "0x1111111111111111111111111111111111111111",
+      "0x1450"
+     ]
+    },
+    {
+     "method": "eth_call",
+     "params": [
+      {
+       "to": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+       "data": "0x70a082310000000000000000000000001111111111111111111111111111111111111111"
+      },
+      "0x1450"
+     ]
+    },
+    {
+     "method": "eth_getLogs",
+     "params": [
+      {
+       "fromBlock": "0x1421",
+       "toBlock": "0x1450",
+       "topics": [
+        "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+        "0x0000000000000000000000001111111111111111111111111111111111111111"
+       ]
+      }
+     ]
+    },
+    {
+     "method": "eth_getLogs",
+     "params": [
+      {
+       "fromBlock": "0x1421",
+       "toBlock": "0x1450",
+       "topics": [
+        "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+        null,
+        "0x0000000000000000000000001111111111111111111111111111111111111111"
+       ]
+      }
+     ]
+    },
+    {
+     "method": "eth_getLogs",
+     "params": [
+      {
+       "fromBlock": "0x1421",
+       "toBlock": "0x1450",
+       "topics": [
+        "0x49628fd1471006c1482da88028e9ce4dbb080b815c9b0344d39e5a8e6ec1419f",
+        null,
+        "0x0000000000000000000000001111111111111111111111111111111111111111"
+       ]
+      }
+     ]
+    }
+   ],
+   "first": "4901",
+   "last": "5200",
+   "activity": [
+    [
+     "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     4950,
+     "USDC transfer",
+     "250\nFrom   0x2222222222222222222222222222222222222222\nTo        0x1111111111111111111111111111111111111111"
+    ],
+    [
+     "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     4998,
+     "USDC transfer",
+     "40\nFrom   0x1111111111111111111111111111111111111111\nTo        0x2222222222222222222222222222222222222222"
+    ]
+   ],
+   "wallet": [
+    "1.5",
+    "250",
+    5200
+   ]
+  }
+ ]
+}
