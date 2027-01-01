@@ -1,0 +1,19 @@
+[package]
+name = "proven-ledger"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+alloy-consensus = { version = "=2.9.1", features = ["k256", "serde"] }
+alloy-eips = "=2.9.1"
+alloy-primitives = { version = "=1.8.1", features = ["serde"] }
+alloy-rlp = "=0.3.17"
+alloy-rpc-types-eth = { version = "=2.9.1", features = ["serde"] }
+alloy-trie = "=0.9.9"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ureq = { version = "=3.6.0", default-features = false }
+
+[profile.release]
+opt-level = 3
